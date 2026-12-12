@@ -1,0 +1,76 @@
+# agy-switch
+
+Paseo 插件：管理和切换本机 Antigravity（agy）账号。
+
+它读取 CC Switch 的 agy 账号库，显示每个账号的四类额度（Gemini 5 小时 / 每周、Claude/GPT 5 小时 / 每周）、重置时间与倒计时，并支持手动切号、会话重载和按额度自动切号。
+
+## 功能
+
+- **账号面板**：按 cc-switch 风格列出所有 agy 账号，显示当前登录、添加时间、最后探测时间和四类额度。
+- **实时探测**：通过 agy 的 SSH token-file 模式查询任意账号额度，不切换当前登录；每小时自动刷新全部账号。
+- **手动切号**：写入 GNOME keyring 中的 agy 凭据并立即生效；切换后只重载“仍绑定旧账号且因额度报错停止”的会话。
+- **会话面板**：列出 antigravity 会话，显示状态、工作区、最后活动时间、当前使用的账号；支持多选重载和发送“继续”。
+- **自动切号（可选开关）**：
+  - 每分钟检查当前账号额度；低于 15% 时先实时探测，达到阈值（5h ≤1% 或周 ≤5%）立即切换。
+  - 同时监听本地 agy 日志中的额度报错。
+  - 切号前逐个实测候选账号的实时额度，选择最优账号。
+  - 每个账号可单独关闭“允许自动切到此账号”。
+
+## 运行要求
+
+- Linux 桌面会话，agy 凭据保存在 GNOME keyring（`service=gemini, username=antigravity`）。
+- Paseo daemon/app `>= 0.14.0`（已在 0.19.x 验证）。
+- `python3` 且安装 `secretstorage`：`sudo apt install python3-secretstorage`。
+- 已安装 [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli)（`agy`）和 Paseo CLI。
+- 已通过 CC Switch 登录过至少一个 agy 账号，存在 `~/.cc-switch/agy_accounts.json`。
+
+## 安装
+
+```bash
+git clone git@github.com:fan-ziqi/agy-switch.git
+paseo plugin install /absolute/path/to/agy-switch
+paseo plugin ls agy-switch-plugin
+```
+
+状态应为 `running`。若 daemon 关闭了插件，在 `~/.paseo/config.json` 设置 `"pluginsEnabled": true` 并执行 `paseo reload`。
+
+打开 Paseo 侧栏 **Antigravity 账号**，或按 `Ctrl+K` 搜索 **Antigravity 账号切换**。
+
+## 环境变量
+
+插件会自动查找常见的 `python3`、`agy`、`paseo` 路径。若不在默认位置，可在 daemon 环境中设置：
+
+| 变量 | 作用 |
+|---|---|
+| `AGY_BIN` | agy 可执行文件路径 |
+| `AGY_SWITCH_PYTHON` | 带 secretstorage 的 python3 路径 |
+| `PASEO_BIN` | paseo CLI 路径 |
+
+## 数据与隐私
+
+- 读取：`~/.cc-switch/agy_accounts.json`、agy keyring 条目。
+- 写入：切换账号时改写 keyring；额度缓存写入 `~/.local/state/agy-switch/quota.json`；自动切号状态写入同目录的 `auto.json`。
+- 刷新非当前账号额度时，会临时写入 `~/.gemini/antigravity-cli/antigravity-oauth-token` 并在查询后还原。
+- 插件本身不向任何第三方服务发送数据；额度查询由本机 `agy` 发起。
+
+> 插件是 Paseo 的可信、无沙箱扩展，服务端代码可以访问 daemon 所在机器的文件、进程和凭据。请只安装你信任的代码。
+
+## 开发
+
+```bash
+npm install
+npm run typecheck
+paseo plugin reload agy-switch-plugin
+```
+
+目录结构：
+
+```
+index.client.tsx / client/    Paseo 界面（React Native 组件）
+index.server.ts / server/     daemon 侧 RPC、定时任务、agy 调用
+shared/                       Zod RPC 契约
+```
+
+## 许可
+
+[MIT](LICENSE)
