@@ -1,8 +1,15 @@
 {
   "id": "agy-switch-plugin",
-  "name": "Antigravity 账号切换",
+  "name": "Antigravity Account Switch",
   "media": [],
   "requirements": {
     "paseo": ">=0.14.0"
+  },
+  "description": "Manage Antigravity accounts, quotas, and sessions from Paseo.",
+  "translations": {
+    "zh-CN": {
+      "name": "Antigravity 账号切换",
+      "description": "在 Paseo 中管理 Antigravity 账号、额度与会话。"
+    }
   }
 }
