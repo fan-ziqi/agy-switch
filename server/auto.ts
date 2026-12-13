@@ -96,6 +96,10 @@ export async function guardTick() {
     }
 
     if (current === latest.pinnedAccount) {
+      const ccLogMs = latestCcSwitchSwitchMs();
+      if (ccLogMs !== null && ccLogMs > (latest.lastCcSwitchLogMs ?? 0)) {
+        writeState({ lastCcSwitchLogMs: ccLogMs });
+      }
       if (!ccSyncedOnBoot && current) {
         ccSyncedOnBoot = true;
         await helper(["sync_cc_switch", current], 15_000).catch(() => {});
@@ -242,7 +246,13 @@ async function tick() {
       if (result.switched && result.to) {
         // Persist the new pinnedAccount immediately before releasing autoSwitching
         // or reloading sessions, so guardTick never reverts a fresh autoswitch.
-        writeState({ pinnedAccount: result.to, updatedAt: Date.now() });
+        const ccLogMs = latestCcSwitchSwitchMs();
+        writeState({
+          pinnedAccount: result.to,
+          lastCcSwitchLogMs:
+            ccLogMs !== null ? Math.max(state.lastCcSwitchLogMs ?? 0, ccLogMs) : state.lastCcSwitchLogMs,
+          updatedAt: Date.now(),
+        });
       }
     } finally {
       autoSwitching = false;

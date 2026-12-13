@@ -537,7 +537,7 @@ export async function switchAccount(input: RpcInput<typeof accountsSwitchRpc>) {
     error: string | null;
   }>(["switch_fast", input.email], 30_000);
   if (result.ok && result.current) {
-    setPinnedAccount(result.current);
+    setPinnedAccount(result.current, latestCcSwitchSwitchMs());
   }
   return result;
 }
