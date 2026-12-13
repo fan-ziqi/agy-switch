@@ -103,8 +103,20 @@ export function writeState(patch: Partial<AutoState>): AutoState {
   return next;
 }
 
-export function setPinnedAccount(email: string | null): AutoState {
-  return writeState({ pinnedAccount: email, updatedAt: Date.now() });
+export function setPinnedAccount(
+  email: string | null,
+  seenCcSwitchLogMs?: number | null,
+): AutoState {
+  const cur = readState();
+  const nextCcMs =
+    typeof seenCcSwitchLogMs === "number"
+      ? Math.max(cur.lastCcSwitchLogMs ?? 0, seenCcSwitchLogMs)
+      : cur.lastCcSwitchLogMs;
+  return writeState({
+    pinnedAccount: email,
+    lastCcSwitchLogMs: nextCcMs,
+    updatedAt: Date.now(),
+  });
 }
 
 export function toStatus(state: AutoState) {
