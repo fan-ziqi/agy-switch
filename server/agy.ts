@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PYTHON_SOURCE } from "./agy-helper";
+import { setPinnedAccount } from "./state";
 import {
   accountsListRpc,
   accountsRefreshRpc,
@@ -59,8 +60,8 @@ type AccountsPayload = {
   }>;
 };
 
-// agy reads/writes a single token file, so quota probes and switches must not
-// overlap. switch_fast only touches the keyring and stays outside the lock.
+// agy reads/writes the GNOME keyring and a single token file, so all keyring
+// and quota operations are serialized through agLock to prevent races.
 let agLock: Promise<void> = Promise.resolve();
 
 export async function withAgLock<T>(fn: () => Promise<T>): Promise<T> {
@@ -77,7 +78,15 @@ export async function withAgLock<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-const LOCKED_COMMANDS = new Set(["snapshot", "refresh", "switch", "status", "autoswitch"]);
+const LOCKED_COMMANDS = new Set([
+  "snapshot",
+  "refresh",
+  "switch",
+  "switch_fast",
+  "current_email",
+  "status",
+  "autoswitch",
+]);
 
 export async function helper<T>(args: string[], timeout: number): Promise<T> {
   const run = () => helperUnlocked<T>(args, timeout);
@@ -189,6 +198,100 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
 type PidInfo = { pid: string; email: string | null; uuids: Set<string>; mtime: number };
 const pidInfoCache = new Map<string, PidInfo>();
+
+export type ExternalProcess = {
+  pid: string;
+  email: string | null;
+  cwd: string;
+  cmd: string;
+};
+
+const APPLY_AUTH_RE = /applyAuthResult: email=([^,\s]+)/g;
+
+function lastAuthEmailInFile(file: string): string | null {
+  try {
+    const stat = fs.statSync(file);
+    let text = "";
+    if (stat.size <= 1024 * 1024) {
+      text = fs.readFileSync(file, "utf8");
+    } else {
+      text = `${readHead(file, 512 * 1024)}\n${readTail(file, 512 * 1024)}`;
+    }
+    let last: string | null = null;
+    for (const match of text.matchAll(APPLY_AUTH_RE)) {
+      if (match[1]) last = match[1];
+    }
+    return last;
+  } catch {
+    return null;
+  }
+}
+
+function findProcessLogFile(pid: string, logDir: string): string | null {
+  let fds: string[] = [];
+  try {
+    fds = fs.readdirSync(`/proc/${pid}/fd`);
+  } catch {
+    return null;
+  }
+  for (const fd of fds) {
+    try {
+      const target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
+      if (target.startsWith(`${logDir}/`) && target.endsWith(".log")) {
+        return target;
+      }
+    } catch {
+      // fd closed while scanning
+    }
+  }
+  return null;
+}
+
+export function externalAgyProcesses(): ExternalProcess[] {
+  const logDir = path.join(os.homedir(), ".gemini", "antigravity-cli", "log");
+  const processes: ExternalProcess[] = [];
+  let entries: string[] = [];
+  try {
+    entries = fs.readdirSync("/proc");
+  } catch {
+    return processes;
+  }
+  for (const entry of entries) {
+    if (!/^[0-9]+$/.test(entry)) continue;
+    try {
+      const args = fs.readFileSync(`/proc/${entry}/cmdline`, "utf8").split("\0").filter(Boolean);
+      if (args.length === 0) continue;
+      const base = path.basename(args[0]);
+      if (base !== "agy" && !base.startsWith("agy.")) continue;
+      // Paseo-managed sessions run `agy acp`; one-shot probes run `agy --print ...`
+      if (args.includes("acp") || args.includes("--print")) continue;
+      try {
+        const exe = fs.readlinkSync(`/proc/${entry}/exe`);
+        const exeBase = path.basename(exe).replace(/ \(deleted\)$/, "");
+        if (exeBase !== "agy" && !exeBase.startsWith("agy.")) continue;
+      } catch {
+        // ignore if exe cannot be read
+      }
+      let cwd = "";
+      try {
+        cwd = fs.readlinkSync(`/proc/${entry}/cwd`);
+      } catch {
+        cwd = "";
+      }
+      const logFile = findProcessLogFile(entry, logDir);
+      const email = logFile ? lastAuthEmailInFile(logFile) : null;
+      processes.push({
+        pid: entry,
+        email,
+        cwd,
+        cmd: args.join(" "),
+      });
+    } catch {
+      // process disappeared while scanning
+    }
+  }
+  return processes;
+}
 
 function liveAgyPids(): string[] {
   const pids: string[] = [];
@@ -393,17 +496,24 @@ export async function refreshAccounts(input: RpcInput<typeof accountsRefreshRpc>
 export async function switchAccount(input: RpcInput<typeof accountsSwitchRpc>) {
   // Keyring write only: verifying with agy here can exceed the plugin RPC
   // timeout. The client refreshes the quota afterwards in a separate call.
-  return helper<{
+  const result = await helper<{
     ok: boolean;
     current: string | null;
     five: number | null;
     weekly: number | null;
     error: string | null;
-  }>(["switch_fast", input.email], 15_000);
+  }>(["switch_fast", input.email], 30_000);
+  if (result.ok && result.current) {
+    setPinnedAccount(result.current);
+  }
+  return result;
 }
 
 export async function listSessions(input: RpcInput<typeof sessionsListRpc>) {
-  return { sessions: await readSessions(input.includeClosed) };
+  return {
+    sessions: await readSessions(input.includeClosed),
+    externalProcesses: externalAgyProcesses(),
+  };
 }
 
 export async function reloadSessions(input: RpcInput<typeof sessionsReloadRpc>) {

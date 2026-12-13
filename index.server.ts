@@ -15,8 +15,14 @@ import {
   resumeSessions,
   switchAccount,
 } from "./server/agy";
-import { autoSetAccountRpc, autoSetRpc, autoStatusRpc } from "./shared/agy";
-import { getAutoStatus, setAutoAccount, setAutoEnabled, startAutoSwitch } from "./server/auto";
+import { autoSetAccountRpc, autoSetRpc, autoStatusRpc, guardSetRpc } from "./shared/agy";
+import {
+  getAutoStatus,
+  setAutoAccount,
+  setAutoEnabled,
+  setGuard,
+  startAutoSwitch,
+} from "./server/auto";
 import { startHourlyRefresh } from "./server/refresh";
 
 export default function contribute(server: PluginServerContext) {
@@ -29,6 +35,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(autoStatusRpc, getAutoStatus);
   server.handle(autoSetRpc, setAutoEnabled);
   server.handle(autoSetAccountRpc, setAutoAccount);
+  server.handle(guardSetRpc, setGuard);
   const stopAuto = startAutoSwitch();
   const stopRefresh = startHourlyRefresh();
   return () => {

@@ -37,6 +37,13 @@ const SessionSchema = z.object({
   quotaError: z.boolean(),
 });
 
+const ExternalProcessSchema = z.object({
+  pid: z.string(),
+  email: z.string().nullable(),
+  cwd: z.string(),
+  cmd: z.string(),
+});
+
 export const accountsListRpc = defineRpc({
   name: "agy.accounts.list",
   input: z.object({}),
@@ -64,7 +71,10 @@ export const accountsSwitchRpc = defineRpc({
 export const sessionsListRpc = defineRpc({
   name: "agy.sessions.list",
   input: z.object({ includeClosed: z.boolean() }),
-  output: z.object({ sessions: z.array(SessionSchema) }),
+  output: z.object({
+    sessions: z.array(SessionSchema),
+    externalProcesses: z.array(ExternalProcessSchema),
+  }),
 });
 
 export const sessionsReloadRpc = defineRpc({
@@ -91,6 +101,24 @@ const AutoStatus = z.object({
       at: z.number(),
     })
     .nullable(),
+  lockEnabled: z.boolean(),
+  pinnedAccount: z.string().nullable(),
+  lastGuardRestore: z
+    .object({
+      overwrittenBy: z.string().nullable(),
+      restoredTo: z.string(),
+      at: z.number(),
+    })
+    .nullable(),
+});
+
+export const guardSetRpc = defineRpc({
+  name: "agy.guard.set",
+  input: z.object({
+    enabled: z.boolean(),
+    pinnedAccount: z.string().nullable().optional(),
+  }),
+  output: AutoStatus,
 });
 
 export const autoStatusRpc = defineRpc({

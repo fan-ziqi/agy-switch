@@ -272,8 +272,9 @@ def snapshot(refresh_email=None, refresh_all=False):
         third_five_disabled = bool(cached.get("thirdFiveDisabled"))
         third_weekly_disabled = bool(cached.get("thirdWeeklyDisabled"))
         at = cached.get("at")
-        fresh = five is not None
-        if five is None:
+        has_cached = bool(at) or five is not None or five_disabled
+        fresh = has_cached
+        if not has_cached:
             quota = acc.get("last_quota") or {}
             if quota.get("tiers"):
                 info = tier_info(acc)
@@ -283,11 +284,11 @@ def snapshot(refresh_email=None, refresh_all=False):
                 third_five_reset, third_weekly_reset = info["thirdFiveReset"], info["thirdWeeklyReset"]
                 at = quota.get("queriedAt")
                 fresh = False
-        elif five_reset is None:
+        elif five_reset is None and not five_disabled:
             # older cache rows predate reset tracking; borrow the snapshot
             info = tier_info(acc)
             five_reset, weekly_reset = info["fiveReset"], info["weeklyReset"]
-        if third_five is None:
+        if third_five is None and not third_five_disabled:
             # cache rows written before third-party tracking existed
             info = tier_info(acc)
             third_five, third_weekly = info["thirdFive"], info["thirdWeekly"]
@@ -317,8 +318,18 @@ def snapshot(refresh_email=None, refresh_all=False):
             usage = query_quota(row["acc"]["credential"])
         if usage.get("ok"):
             cache_row(row["email"], usage, cache)
-            row["five"] = usage["five"]
-            row["weekly"] = usage["weekly"]
+            row["five"] = usage.get("five")
+            row["weekly"] = usage.get("weekly")
+            row["fiveReset"] = clean_reset(usage.get("fiveReset"))
+            row["weeklyReset"] = clean_reset(usage.get("weeklyReset"))
+            row["thirdFive"] = usage.get("thirdFive")
+            row["thirdWeekly"] = usage.get("thirdWeekly")
+            row["thirdFiveReset"] = clean_reset(usage.get("thirdFiveReset"))
+            row["thirdWeeklyReset"] = clean_reset(usage.get("thirdWeeklyReset"))
+            row["fiveDisabled"] = bool(usage.get("fiveDisabled"))
+            row["weeklyDisabled"] = bool(usage.get("weeklyDisabled"))
+            row["thirdFiveDisabled"] = bool(usage.get("thirdFiveDisabled"))
+            row["thirdWeeklyDisabled"] = bool(usage.get("thirdWeeklyDisabled"))
             row["at"] = to_ms(datetime.now().isoformat(timespec="seconds"))
             row["fresh"] = True
     for row in rows:
@@ -395,6 +406,21 @@ def do_switch(email):
             pass
         return {"ok": False, "current": None, "five": None, "weekly": None, "error": str(exc)[:200]}
 
+def current_email():
+    email = None
+    try:
+        cred = read_current_cred()
+        if cred:
+            email = cred.get("id_token_email")
+    except Exception:
+        email = None
+    known = []
+    for acc in load_accounts().values():
+        addr = email_of(acc)
+        if addr:
+            known.append(addr)
+    return {"current": email, "knownAccounts": known}
+
 def current_status():
     usage = agy_usage()
     email = None
@@ -469,6 +495,8 @@ def main():
         result = do_switch(sys.argv[2])
     elif command == "switch_fast":
         result = do_switch_fast(sys.argv[2])
+    elif command == "current_email":
+        result = current_email()
     elif command == "status":
         result = current_status()
     elif command == "autoswitch":
