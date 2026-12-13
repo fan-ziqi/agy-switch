@@ -84,6 +84,7 @@ const LOCKED_COMMANDS = new Set([
   "switch",
   "switch_fast",
   "current_email",
+  "sync_cc_switch",
   "status",
   "autoswitch",
 ]);
@@ -198,6 +199,38 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
 type PidInfo = { pid: string; email: string | null; uuids: Set<string>; mtime: number };
 const pidInfoCache = new Map<string, PidInfo>();
+
+const CC_SWITCH_LOG = path.join(os.homedir(), ".cc-switch", "logs", "cc-switch.log");
+const CC_SWITCH_AGY_RE =
+  /\[(\d{4})-(\d{2})-(\d{2})\]\[(\d{2}):(\d{2}):(\d{2})\].*\[cc_switch_lib::services::agy_account\]\s+\[AgyAccount\]\s+(?:已切换 Antigravity 登录|Switched Antigravity)/g;
+
+/**
+ * Returns the local epoch timestamp (ms) of the most recent manual Antigravity
+ * login switch recorded by CC Switch, or null if none is found near the log tail.
+ */
+export function latestCcSwitchSwitchMs(): number | null {
+  try {
+    if (!fs.existsSync(CC_SWITCH_LOG)) return null;
+    const text = readTail(CC_SWITCH_LOG, 512 * 1024);
+    let latest: number | null = null;
+    for (const match of text.matchAll(CC_SWITCH_AGY_RE)) {
+      const ts = new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+        Number(match[4]),
+        Number(match[5]),
+        Number(match[6]),
+      ).getTime();
+      if (!Number.isNaN(ts) && (latest === null || ts > latest)) {
+        latest = ts;
+      }
+    }
+    return latest;
+  } catch {
+    return null;
+  }
+}
 
 export type ExternalProcess = {
   pid: string;

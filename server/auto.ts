@@ -1,5 +1,12 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { helper, quotaErrorSignals, readSessions, reloadSessions, resumeAgents } from "./agy";
+import {
+  helper,
+  latestCcSwitchSwitchMs,
+  quotaErrorSignals,
+  readSessions,
+  reloadSessions,
+  resumeAgents,
+} from "./agy";
 import { logAuto, readState, toStatus, writeState } from "./state";
 import { autoSetAccountRpc, autoSetRpc, autoStatusRpc, guardSetRpc } from "../shared/agy";
 
@@ -7,6 +14,7 @@ const SCAN_MS = 60_000;
 const GUARD_MS = 30_000;
 const SWITCH_COOLDOWN_MS = 10 * 60_000;
 const DRIFT_COOLDOWN_MS = 5 * 60_000;
+const CC_SWITCH_FOLLOW_WINDOW_MS = 5 * 60_000;
 
 type AutoResult = {
   switched: boolean;
@@ -28,6 +36,7 @@ const driftCooldowns = new Map<string, number>();
 let ticking = false;
 let guarding = false;
 let autoSwitching = false;
+let ccSyncedOnBoot = false;
 
 async function handleDrift(targetAccount: string | null): Promise<boolean> {
   if (!targetAccount) return false;
@@ -74,13 +83,52 @@ export async function guardTick() {
 
     if (!latest.pinnedAccount) {
       if (current && known.includes(current)) {
-        writeState({ pinnedAccount: current, updatedAt: Date.now() });
+        const ccLogMs = latestCcSwitchSwitchMs();
+        writeState({
+          pinnedAccount: current,
+          lastCcSwitchLogMs: ccLogMs ?? latest.lastCcSwitchLogMs,
+          updatedAt: Date.now(),
+        });
+        await helper(["sync_cc_switch", current], 15_000).catch(() => {});
         logAuto(`pinned initial account: ${current}`);
       }
       return;
     }
 
-    if (current === latest.pinnedAccount) return;
+    if (current === latest.pinnedAccount) {
+      if (!ccSyncedOnBoot && current) {
+        ccSyncedOnBoot = true;
+        await helper(["sync_cc_switch", current], 15_000).catch(() => {});
+      }
+      return;
+    }
+
+    // If the user intentionally switched accounts inside CC Switch within the
+    // recent window, adopt that account as the new pinned target instead of
+    // reverting it, and reload stale idle Paseo sessions onto it.
+    const ccSwitchMs = latestCcSwitchSwitchMs();
+    const nowCheck = Date.now();
+    if (
+      current &&
+      known.includes(current) &&
+      ccSwitchMs !== null &&
+      ccSwitchMs > (latest.lastCcSwitchLogMs ?? 0) &&
+      nowCheck - ccSwitchMs <= CC_SWITCH_FOLLOW_WINDOW_MS &&
+      ccSwitchMs <= nowCheck + 60_000
+    ) {
+      const event = `检测到 CC Switch 手动切号，已同步锁定为 ${current}`;
+      writeState({
+        pinnedAccount: current,
+        lastCcSwitchLogMs: ccSwitchMs,
+        lastCheck: nowCheck,
+        lastEvent: event,
+        updatedAt: nowCheck,
+      });
+      await helper(["sync_cc_switch", current], 15_000).catch(() => {});
+      logAuto(event);
+      void handleDrift(current).catch((err) => logAuto(`drift after cc-switch failed: ${String(err)}`));
+      return;
+    }
 
     if (!known.includes(latest.pinnedAccount)) {
       logAuto(`pinned account ${latest.pinnedAccount} not in agy_accounts.json; skip restore`);
@@ -324,6 +372,9 @@ export async function setGuard(input: RpcInput<typeof guardSetRpc>) {
     pinnedAccount: nextPinned,
     updatedAt: Date.now(),
   });
+  if (input.enabled && nextPinned) {
+    await helper(["sync_cc_switch", nextPinned], 15_000).catch(() => {});
+  }
   if (input.enabled) {
     setTimeout(() => {
       void guardTick();

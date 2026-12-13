@@ -701,7 +701,7 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
                 {lockEnabled && pinnedAccount ? `（${pinnedAccount}）` : ""}
               </Text>
               <Text style={styles.faint} numberOfLines={2}>
-                每 30 秒检查 Keyring，防止旧 agy 进程刷新 token 覆写账号，并自动重载旧账号空闲会话
+                每 30 秒检查 Keyring，防旧 agy 覆写并清理旧账号空闲会话；与 CC Switch 双向同步
               </Text>
               {lastGuardRestore ? (
                 <Text style={[styles.faint, { color: theme.colors.statusWarning }]} numberOfLines={1}>
