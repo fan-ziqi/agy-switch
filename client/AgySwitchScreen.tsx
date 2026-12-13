@@ -11,6 +11,7 @@ import {
   autoSetAccountRpc,
   autoSetRpc,
   autoStatusRpc,
+  guardSetRpc,
   sessionsListRpc,
   sessionsReloadRpc,
   sessionsResumeRpc,
@@ -253,6 +254,7 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
   const getAutoStatus = useRpc(autoStatusRpc);
   const setAutoEnabled = useRpc(autoSetRpc);
   const setAutoAccount = useRpc(autoSetAccountRpc);
+  const setGuard = useRpc(guardSetRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -301,6 +303,7 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
       let quotaFive: number | null = null;
       let reloadedIds: string[] = [];
       let resumed = 0;
+      let runningStale = 0;
       let quotaFailed = false;
       if (result.ok) {
         try {
@@ -313,20 +316,30 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
         let resumeIds: string[] = [];
         try {
           const rows = await listSessions({ includeClosed: false });
-          const liveRows = rows.sessions.filter(
-            (session) =>
-              session.account !== null && session.account !== result.current && session.quotaError,
+          const staleRows = rows.sessions.filter(
+            (session) => session.account !== null && session.account !== result.current,
           );
-          for (let i = 0; i < liveRows.length; i += 2) {
+          // Reload both quota-errored sessions and idle sessions on the old
+          // account so idle agy acp processes cannot overwrite the keyring on
+          // their next token refresh. Active non-errored running turns are left
+          // untouched and will be reloaded once idle.
+          const reloadTargets = staleRows.filter(
+            (session) => session.quotaError || session.status === "idle",
+          );
+          const quotaTargetIds = new Set(
+            staleRows.filter((session) => session.quotaError).map((session) => session.id),
+          );
+          runningStale = staleRows.filter(
+            (session) => !session.quotaError && session.status === "running",
+          ).length;
+          for (let i = 0; i < reloadTargets.length; i += 2) {
             const outcome = await reloadSessions({
-              ids: liveRows.slice(i, i + 2).map((session) => session.id),
+              ids: reloadTargets.slice(i, i + 2).map((session) => session.id),
               resume: false,
             });
             reloadedIds.push(...outcome.reloaded);
           }
-          resumeIds = liveRows
-            .filter((session) => reloadedIds.includes(session.id))
-            .map((session) => session.id);
+          resumeIds = reloadedIds.filter((id) => quotaTargetIds.has(id));
         } catch {
           // the switch itself succeeded; reload can be retried manually
         }
@@ -339,17 +352,20 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
           // reload succeeded but resume failed; the user can retry from the list
         }
       }
-      return { result, quotaFive, quotaFailed, reloaded: reloadedIds.length, resumed };
+      return { result, quotaFive, quotaFailed, reloaded: reloadedIds.length, resumed, runningStale };
     },
-    onSuccess: ({ result, quotaFive, quotaFailed, reloaded, resumed }) => {
+    onSuccess: ({ result, quotaFive, quotaFailed, reloaded, resumed, runningStale }) => {
       if (result.ok) {
         queryClient.invalidateQueries({ queryKey: ["agy-switch", "accounts"] });
         queryClient.invalidateQueries({ queryKey: ["agy-switch", "sessions"] });
+        queryClient.invalidateQueries({ queryKey: ["agy-switch", "auto"] });
         const quota = quotaFive !== null ? ` · 5h ${Math.round(quotaFive)}%` : "";
         const reload = reloaded > 0 ? `，重载 ${reloaded}` : "";
-        const resume = resumed > 0 ? `，继续 ${resumed}` : "";
+        const resumeText = resumed > 0 ? `，继续 ${resumed}` : "";
+        const staleHint =
+          runningStale > 0 ? `（另有 ${runningStale} 个运行中旧账号会话，空闲后将自动重载）` : "";
         const warn = quotaFailed ? "（额度校验超时，可手动刷新）" : "";
-        toast.show(`已切换：${result.current}${quota}${reload}${resume}${warn}`, {
+        toast.show(`已切换：${result.current}${quota}${reload}${resumeText}${staleHint}${warn}`, {
           variant: quotaFailed ? "warning" : "success",
         });
       } else {
@@ -375,6 +391,20 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
       toast.show("自动切号候选已更新", { variant: "success" });
     },
     onError: (error) => toast.error(`更新失败：${String(error)}`),
+  });
+
+  const guardMutation = useMutation({
+    mutationFn: (input: { enabled: boolean; pinnedAccount?: string | null }) => setGuard(input),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["agy-switch", "auto"], data);
+      toast.show(
+        data.lockEnabled
+          ? `已开启账号锁定${data.pinnedAccount ? `（${data.pinnedAccount}）` : ""}`
+          : "已关闭账号锁定",
+        { variant: "success" },
+      );
+    },
+    onError: (error) => toast.error(`更新锁定失败：${String(error)}`),
   });
 
   const reloadMutation = useMutation({
@@ -452,6 +482,31 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
         gap: 12,
       },
       autoTitle: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" as const },
+      warnBox: {
+        backgroundColor: theme.colors.surface1,
+        borderColor: theme.colors.statusWarning,
+        borderWidth: 1,
+        borderRadius: 10,
+        padding: layout.compact ? 10 : 12,
+        gap: 6,
+      },
+      warnTitle: {
+        color: theme.colors.statusWarning,
+        fontSize: 12,
+        fontWeight: "700" as const,
+      },
+      staleBadge: {
+        borderColor: theme.colors.statusWarning,
+        borderWidth: 1,
+        borderRadius: 999,
+        paddingHorizontal: 6,
+        paddingVertical: 1,
+      },
+      staleBadgeText: {
+        color: theme.colors.statusWarning,
+        fontSize: 9,
+        fontWeight: "700" as const,
+      },
       card: {
         backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.border,
@@ -587,6 +642,14 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
     return a.email.localeCompare(b.email);
   });
   const sessions = sessionsQuery.data?.sessions ?? [];
+  const externalProcesses = sessionsQuery.data?.externalProcesses ?? [];
+  const lockEnabled = autoQuery.data?.lockEnabled !== false;
+  const pinnedAccount = autoQuery.data?.pinnedAccount ?? null;
+  const lastGuardRestore = autoQuery.data?.lastGuardRestore ?? null;
+  const targetAccount = pinnedAccount ?? current;
+  const conflictingExternals = externalProcesses.filter(
+    (proc) => proc.email !== null && targetAccount !== null && proc.email !== targetAccount,
+  );
   const busy =
     refreshMutation.isPending || switchMutation.isPending || reloadMutation.isPending;
 
@@ -630,6 +693,57 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
               size={38}
             />
           </View>
+
+          <View style={styles.autoBar}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.autoTitle}>
+                账号锁定守护
+                {lockEnabled && pinnedAccount ? `（${pinnedAccount}）` : ""}
+              </Text>
+              <Text style={styles.faint} numberOfLines={2}>
+                每 30 秒检查 Keyring，防止旧 agy 进程刷新 token 覆写账号，并自动重载旧账号空闲会话
+              </Text>
+              {lastGuardRestore ? (
+                <Text style={[styles.faint, { color: theme.colors.statusWarning }]} numberOfLines={1}>
+                  最近恢复：{lastGuardRestore.overwrittenBy ?? "?"} → {lastGuardRestore.restoredTo} ·{" "}
+                  {fmtAgo(lastGuardRestore.at)}
+                </Text>
+              ) : null}
+            </View>
+            <Toggle
+              checked={lockEnabled}
+              disabled={guardMutation.isPending}
+              onChange={() =>
+                guardMutation.mutate({
+                  enabled: !lockEnabled,
+                  pinnedAccount: !lockEnabled ? (current ?? pinnedAccount) : undefined,
+                })
+              }
+              onColor={theme.colors.accent}
+              offColor={theme.colors.surface2}
+              knobOn={theme.colors.accentForeground}
+              knobOff={theme.colors.foregroundMuted}
+            />
+          </View>
+
+          {conflictingExternals.length > 0 ? (
+            <View style={styles.warnBox}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Icon name="TriangleAlert" size={14} color={theme.colors.statusWarning} />
+                <Text style={styles.warnTitle}>
+                  检测到 {conflictingExternals.length} 个使用其他账号的外部 agy 进程
+                </Text>
+              </View>
+              <Text style={styles.faint}>
+                这些非 Paseo 启动的 agy 进程每约 55 分钟刷新 token 时会覆写 Keyring，建议退出对应终端或保持“账号锁定守护”开启：
+              </Text>
+              {conflictingExternals.map((proc) => (
+                <Text key={proc.pid} style={styles.faint} numberOfLines={1}>
+                  • PID {proc.pid} · {proc.email ?? "未知账号"} · {baseName(proc.cwd)}
+                </Text>
+              ))}
+            </View>
+          ) : null}
 
           <View style={styles.autoBar}>
             <View style={{ flex: 1, gap: 2 }}>
@@ -843,6 +957,11 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
                       <Text style={styles.faint} numberOfLines={1}>
                         {baseName(session.cwd)} · {fmtAgo(session.last)}
                       </Text>
+                      {session.account && targetAccount && session.account !== targetAccount ? (
+                        <View style={styles.staleBadge}>
+                          <Text style={styles.staleBadgeText}>旧账号</Text>
+                        </View>
+                      ) : null}
                     </View>
                     <Text style={styles.sessionTitle} numberOfLines={1}>
                       {session.title || "(untitled)"}

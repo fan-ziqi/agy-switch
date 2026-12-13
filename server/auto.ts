@@ -1,24 +1,12 @@
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
 import type { RpcInput } from "@getpaseo/plugin";
 import { helper, quotaErrorSignals, readSessions, reloadSessions, resumeAgents } from "./agy";
-import { autoSetAccountRpc, autoSetRpc, autoStatusRpc } from "../shared/agy";
+import { logAuto, readState, toStatus, writeState } from "./state";
+import { autoSetAccountRpc, autoSetRpc, autoStatusRpc, guardSetRpc } from "../shared/agy";
 
-const STATE_DIR = path.join(os.homedir(), ".local", "state", "agy-switch");
-const STATE_PATH = path.join(STATE_DIR, "auto.json");
-const LOG_PATH = path.join(STATE_DIR, "auto.log");
 const SCAN_MS = 60_000;
+const GUARD_MS = 30_000;
 const SWITCH_COOLDOWN_MS = 10 * 60_000;
-
-type AutoState = {
-  enabled: boolean;
-  disabledAccounts: string[];
-  updatedAt: number | null;
-  lastCheck: number | null;
-  lastEvent: string | null;
-  lastSwitch: { from: string | null; to: string; at: number } | null;
-};
+const DRIFT_COOLDOWN_MS = 5 * 60_000;
 
 type AutoResult = {
   switched: boolean;
@@ -30,109 +18,120 @@ type AutoResult = {
   error: string | null;
 };
 
-function readState(): AutoState {
-  try {
-    const raw = JSON.parse(fs.readFileSync(STATE_PATH, "utf8")) as Partial<AutoState>;
-    return {
-      enabled: raw.enabled === true,
-      disabledAccounts: Array.isArray(raw.disabledAccounts)
-        ? raw.disabledAccounts.filter((email): email is string => typeof email === "string")
-        : [],
-      updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : null,
-      lastCheck: typeof raw.lastCheck === "number" ? raw.lastCheck : null,
-      lastEvent: typeof raw.lastEvent === "string" ? raw.lastEvent : null,
-      lastSwitch:
-        raw.lastSwitch && typeof raw.lastSwitch === "object" && typeof raw.lastSwitch.to === "string"
-          ? {
-              from: typeof raw.lastSwitch.from === "string" ? raw.lastSwitch.from : null,
-              to: raw.lastSwitch.to,
-              at: typeof raw.lastSwitch.at === "number" ? raw.lastSwitch.at : Date.now(),
-            }
-          : null,
-    };
-  } catch {
-    return {
-      enabled: false,
-      disabledAccounts: [],
-      updatedAt: null,
-      lastCheck: null,
-      lastEvent: null,
-      lastSwitch: null,
-    };
-  }
-}
-
-function writeState(patch: Partial<AutoState>): AutoState {
-  const next = { ...readState(), ...patch };
-  try {
-    fs.mkdirSync(STATE_DIR, { recursive: true });
-    const tmp = `${STATE_PATH}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 1));
-    fs.renameSync(tmp, STATE_PATH);
-  } catch (error) {
-    log(`state write failed: ${String(error)}`);
-  }
-  return next;
-}
-
-function log(line: string) {
-  try {
-    fs.mkdirSync(STATE_DIR, { recursive: true });
-    fs.appendFileSync(LOG_PATH, `${new Date().toISOString()} ${line}\n`);
-  } catch {
-    // logging must never break the tick
-  }
-}
-
-function toStatus(state: AutoState) {
-  return {
-    enabled: state.enabled,
-    disabledAccounts: state.disabledAccounts,
-    updatedAt: state.updatedAt,
-    lastCheck: state.lastCheck,
-    lastEvent: state.lastEvent,
-    lastSwitch: state.lastSwitch,
-  };
-}
+type CurrentEmailResult = {
+  current: string | null;
+  knownAccounts: string[];
+};
 
 const seenSignals = new Map<string, string>();
 const driftCooldowns = new Map<string, number>();
 let ticking = false;
+let guarding = false;
+let autoSwitching = false;
 
-async function handleDrift(current: string | null): Promise<boolean> {
-  if (!current) return false;
+async function handleDrift(targetAccount: string | null): Promise<boolean> {
+  if (!targetAccount) return false;
   const sessions = await readSessions(false);
   const now = Date.now();
   const stale = sessions.filter(
     (session) =>
       session.status !== "closed" &&
       session.account !== null &&
-      session.account !== current &&
-      session.quotaError &&
-      now - (driftCooldowns.get(session.id) ?? 0) > 5 * 60_000,
+      session.account !== targetAccount &&
+      (session.quotaError || session.status === "idle") &&
+      now - (driftCooldowns.get(session.id) ?? 0) > DRIFT_COOLDOWN_MS,
   );
   if (stale.length === 0) return false;
 
+  const quotaIds = new Set(stale.filter((s) => s.quotaError).map((s) => s.id));
   const outcome = await reloadSessions({ ids: stale.map((session) => session.id), resume: false });
+  const toResume = outcome.reloaded.filter((id) => quotaIds.has(id));
   let resumed: string[] = [];
-  if (outcome.reloaded.length > 0) {
-    const result = await resumeAgents(outcome.reloaded);
+  if (toResume.length > 0) {
+    const result = await resumeAgents(toResume);
     resumed = result.resumed;
   }
   for (const session of stale) driftCooldowns.set(session.id, now);
-  const event = `会话仍在旧账号：重载 ${outcome.reloaded.length}，继续 ${resumed.length}`;
+  const event = `旧账号会话清理：重载 ${outcome.reloaded.length}，继续 ${resumed.length}`;
   writeState({ lastCheck: now, lastEvent: event });
-  log(event);
+  logAuto(event);
   return true;
+}
+
+export async function guardTick() {
+  const state = readState();
+  if (!state.lockEnabled || guarding || autoSwitching) return;
+
+  guarding = true;
+  try {
+    const info = await helper<CurrentEmailResult>(["current_email"], 15_000);
+    const current = info.current;
+    const known = info.knownAccounts ?? [];
+
+    // Re-read after async call in case the user or autoswitch changed pin state concurrently.
+    const latest = readState();
+    if (!latest.lockEnabled || autoSwitching) return;
+
+    if (!latest.pinnedAccount) {
+      if (current && known.includes(current)) {
+        writeState({ pinnedAccount: current, updatedAt: Date.now() });
+        logAuto(`pinned initial account: ${current}`);
+      }
+      return;
+    }
+
+    if (current === latest.pinnedAccount) return;
+
+    if (!known.includes(latest.pinnedAccount)) {
+      logAuto(`pinned account ${latest.pinnedAccount} not in agy_accounts.json; skip restore`);
+      return;
+    }
+
+    const restored = await helper<{
+      ok: boolean;
+      current: string | null;
+      error: string | null;
+    }>(["switch_fast", latest.pinnedAccount], 30_000);
+    const now = Date.now();
+    if (restored.ok) {
+      const event = `Keyring 被 ${current ?? "未知账号"} 覆写，已自动恢复为 ${latest.pinnedAccount}`;
+      writeState({
+        lastCheck: now,
+        lastEvent: event,
+        lastGuardRestore: {
+          overwrittenBy: current,
+          restoredTo: latest.pinnedAccount,
+          at: now,
+        },
+      });
+      logAuto(event);
+    } else {
+      logAuto(
+        `guard restore failed (${current ?? "?"} -> ${latest.pinnedAccount}): ${restored.error ?? "unknown"}`,
+      );
+    }
+  } catch (error) {
+    logAuto(`guard tick failed: ${String(error)}`);
+  } finally {
+    guarding = false;
+  }
 }
 
 async function tick() {
   const state = readState();
-  if (!state.enabled || ticking) return;
+  if (ticking) return;
+  if (!state.enabled && !state.lockEnabled) return;
 
   ticking = true;
   const marked: string[] = [];
   try {
+    // Even when auto-switch is disabled, clean up stale idle/quota-error
+    // sessions on old accounts so they cannot refresh and overwrite keyring.
+    if (state.lockEnabled && state.pinnedAccount) {
+      await handleDrift(state.pinnedAccount);
+    }
+    if (!state.enabled) return;
+
     // Hourly refresh keeps this snapshot fresh; a low cached value is enough to
     // act even when no agent has produced a 429 yet.
     const snapshot = await helper<{
@@ -185,46 +184,67 @@ async function tick() {
     }
 
     const before = await readSessions(false);
-    const result = await helper<AutoResult>(
-      ["autoswitch", state.disabledAccounts.join(",")],
-      240_000,
-    );
+    autoSwitching = true;
+    let result: AutoResult;
+    try {
+      result = await helper<AutoResult>(
+        ["autoswitch", state.disabledAccounts.join(",")],
+        240_000,
+      );
+      if (result.switched && result.to) {
+        // Persist the new pinnedAccount immediately before releasing autoSwitching
+        // or reloading sessions, so guardTick never reverts a fresh autoswitch.
+        writeState({ pinnedAccount: result.to, updatedAt: Date.now() });
+      }
+    } finally {
+      autoSwitching = false;
+    }
     const now = Date.now();
     if (!result.switched) {
       const reason = result.reason || result.error || "未切换";
       writeState({ lastCheck: now, lastEvent: `${reasonLabel}，${reason}` });
-      log(`no switch: ${JSON.stringify(result)}`);
+      logAuto(`no switch: ${JSON.stringify(result)}`);
       return;
     }
 
-    // Only sessions that stopped because of quota are moved; normally finished
-    // or still-running sessions keep their current process.
+    const targetAccount = result.to ?? "";
+    // Reload both quota-errored sessions (and resume them) AND idle sessions
+    // on the old account (without resuming) so they don't overwrite keyring.
     const affected = before.filter(
       (session) =>
-        session.status !== "closed" && session.account !== null && session.quotaError,
+        session.status !== "closed" &&
+        session.account !== null &&
+        session.account !== targetAccount &&
+        (session.quotaError || session.status === "idle"),
     );
+    const quotaIds = new Set(affected.filter((s) => s.quotaError).map((s) => s.id));
     let reloaded: string[] = [];
     if (affected.length > 0) {
-      const outcome = await reloadSessions({ ids: affected.map((session) => session.id), resume: false });
+      const outcome = await reloadSessions({
+        ids: affected.map((session) => session.id),
+        resume: false,
+      });
       reloaded = outcome.reloaded;
     }
+    const toResume = reloaded.filter((id) => quotaIds.has(id));
     let resumed: string[] = [];
-    if (reloaded.length > 0) {
-      const outcome = await resumeAgents(reloaded);
+    if (toResume.length > 0) {
+      const outcome = await resumeAgents(toResume);
       resumed = outcome.resumed;
     }
 
-    const event = `${reasonLabel}：已切换 ${result.from ?? "?"} → ${result.to}，重载 ${reloaded.length}，续跑 ${resumed.length}`;
+    const event = `${reasonLabel}：已切换 ${result.from ?? "?"} → ${targetAccount}，重载 ${reloaded.length}，续跑 ${resumed.length}`;
     writeState({
       lastCheck: now,
       lastEvent: event,
-      lastSwitch: { from: result.from, to: result.to ?? "", at: now },
+      pinnedAccount: targetAccount || state.pinnedAccount,
+      lastSwitch: { from: result.from, to: targetAccount, at: now },
     });
-    log(event);
+    logAuto(event);
   } catch (error) {
     // allow the same signal to retry on the next scan
     for (const pid of marked) seenSignals.delete(pid);
-    log(`tick failed: ${String(error)}`);
+    logAuto(`tick failed: ${String(error)}`);
     writeState({ lastCheck: Date.now(), lastEvent: `自动切号失败：${String(error)}` });
   } finally {
     ticking = false;
@@ -233,9 +253,17 @@ async function tick() {
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let initial: ReturnType<typeof setTimeout> | null = null;
+let guardTimer: ReturnType<typeof setInterval> | null = null;
+let guardInitial: ReturnType<typeof setTimeout> | null = null;
 
 export function startAutoSwitch() {
-  if (timer) return () => {};
+  if (timer || guardTimer) return () => {};
+  guardTimer = setInterval(() => {
+    void guardTick();
+  }, GUARD_MS);
+  guardInitial = setTimeout(() => {
+    void guardTick();
+  }, 3_000);
   timer = setInterval(() => {
     void tick();
   }, SCAN_MS);
@@ -246,8 +274,12 @@ export function startAutoSwitch() {
   return () => {
     if (timer) clearInterval(timer);
     if (initial) clearTimeout(initial);
+    if (guardTimer) clearInterval(guardTimer);
+    if (guardInitial) clearTimeout(guardInitial);
     timer = null;
     initial = null;
+    guardTimer = null;
+    guardInitial = null;
   };
 }
 
@@ -269,6 +301,33 @@ export async function setAutoEnabled(input: RpcInput<typeof autoSetRpc>) {
     setTimeout(() => {
       void tick();
     }, 1_000);
+  }
+  return toStatus(state);
+}
+
+export async function setGuard(input: RpcInput<typeof guardSetRpc>) {
+  const currentState = readState();
+  let nextPinned =
+    input.pinnedAccount !== undefined ? input.pinnedAccount : currentState.pinnedAccount;
+  if (input.enabled && !nextPinned) {
+    try {
+      const info = await helper<CurrentEmailResult>(["current_email"], 15_000);
+      if (info.current && (info.knownAccounts ?? []).includes(info.current)) {
+        nextPinned = info.current;
+      }
+    } catch {
+      // keep null; guardTick will initialize on next pass
+    }
+  }
+  const state = writeState({
+    lockEnabled: input.enabled,
+    pinnedAccount: nextPinned,
+    updatedAt: Date.now(),
+  });
+  if (input.enabled) {
+    setTimeout(() => {
+      void guardTick();
+    }, 500);
   }
   return toStatus(state);
 }
