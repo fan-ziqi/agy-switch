@@ -22,6 +22,7 @@ export type AutoState = {
   lockEnabled: boolean;
   pinnedAccount: string | null;
   lastGuardRestore: GuardRestore | null;
+  lastCcSwitchLogMs: number | null;
 };
 
 export function logAuto(line: string) {
@@ -70,6 +71,8 @@ export function readState(): AutoState {
                   : Date.now(),
             }
           : null,
+      lastCcSwitchLogMs:
+        typeof raw.lastCcSwitchLogMs === "number" ? raw.lastCcSwitchLogMs : null,
     };
   } catch {
     return {
@@ -82,6 +85,7 @@ export function readState(): AutoState {
       lockEnabled: true,
       pinnedAccount: null,
       lastGuardRestore: null,
+      lastCcSwitchLogMs: null,
     };
   }
 }

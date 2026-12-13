@@ -6,11 +6,14 @@
  * token-file mode, which never changes the real login.
  */
 export const PYTHON_SOURCE = `
-import json, os, re, shutil, subprocess, sys, time
+import json, os, re, shutil, sqlite3, subprocess, sys, time
 from datetime import datetime
 
 HOME = os.path.expanduser("~")
-ACCOUNTS = os.path.join(HOME, ".cc-switch", "agy_accounts.json")
+CC_SWITCH_DIR = os.path.join(HOME, ".cc-switch")
+ACCOUNTS = os.path.join(CC_SWITCH_DIR, "agy_accounts.json")
+CC_SWITCH_DB = os.path.join(CC_SWITCH_DIR, "cc-switch.db")
+CC_SWITCH_SETTINGS = os.path.join(CC_SWITCH_DIR, "settings.json")
 CACHE = os.path.join(HOME, ".local", "state", "agy-switch", "quota.json")
 TOKEN = os.path.join(HOME, ".gemini", "antigravity-cli", "antigravity-oauth-token")
 def find_agy():
@@ -39,12 +42,64 @@ def read_json(path, default):
     except Exception:
         return default
 
-def write_json(path, value):
+def write_json(path, value, mode=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(value, fh, ensure_ascii=False, indent=1)
+        json.dump(value, fh, ensure_ascii=False, indent=2)
+    if mode is not None:
+        os.chmod(tmp, mode)
     os.replace(tmp, path)
+
+def sync_cc_switch_provider(email):
+    """Best-effort sync of CC Switch's active Agy provider card to match email.
+
+    Only updates when ~/.cc-switch/cc-switch.db exists and has a unique Agy
+    provider row whose name matches the email (case-insensitive). Never fails
+    the switch if CC Switch is not installed or has custom provider naming.
+    """
+    if not email or not os.path.exists(CC_SWITCH_DB):
+        return {"synced": False, "providerId": None, "reason": "no db"}
+    target_id = None
+    con = None
+    try:
+        con = sqlite3.connect(CC_SWITCH_DB, timeout=5.0)
+        cur = con.cursor()
+        rows = cur.execute(
+            "SELECT id, is_current FROM providers WHERE app_type = 'agy' AND LOWER(TRIM(name)) = LOWER(?)",
+            (email.strip(),),
+        ).fetchall()
+        if len(rows) != 1:
+            return {"synced": False, "providerId": None, "reason": "no unique provider match"}
+        target_id, is_current = rows[0]
+        if not is_current:
+            cur.execute(
+                "UPDATE providers SET is_current = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE app_type = 'agy'",
+                (target_id,),
+            )
+            con.commit()
+    except Exception as exc:
+        return {"synced": False, "providerId": target_id, "reason": str(exc)[:200]}
+    finally:
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
+
+    if target_id and os.path.exists(CC_SWITCH_SETTINGS):
+        try:
+            settings = read_json(CC_SWITCH_SETTINGS, None)
+            if isinstance(settings, dict) and settings.get("currentProviderAgy") != target_id:
+                settings["currentProviderAgy"] = target_id
+                try:
+                    mode = os.stat(CC_SWITCH_SETTINGS).st_mode & 0o777
+                except Exception:
+                    mode = 0o600
+                write_json(CC_SWITCH_SETTINGS, settings, mode=mode)
+        except Exception:
+            pass
+    return {"synced": True, "providerId": target_id, "reason": None}
 
 def clean_reset(value):
     ms = to_ms(value)
@@ -357,6 +412,7 @@ def do_switch_fast(email):
         except Exception:
             landed = None
         if landed == email:
+            sync_cc_switch_provider(landed)
             return {"ok": True, "current": landed, "five": None, "weekly": None, "error": None}
         if original is not None:
             write_current_cred(original)
@@ -392,6 +448,7 @@ def do_switch(email):
         except Exception:
             landed = None
         if usage.get("ok") and landed == email:
+            sync_cc_switch_provider(landed)
             cache = read_json(CACHE, {"accounts": {}})
             cache_row(email, usage, cache)
             return {"ok": True, "current": landed, "five": usage["five"], "weekly": usage["weekly"], "error": None}
@@ -497,6 +554,8 @@ def main():
         result = do_switch_fast(sys.argv[2])
     elif command == "current_email":
         result = current_email()
+    elif command == "sync_cc_switch":
+        result = sync_cc_switch_provider(sys.argv[2] if len(sys.argv) > 2 else "")
     elif command == "status":
         result = current_status()
     elif command == "autoswitch":
