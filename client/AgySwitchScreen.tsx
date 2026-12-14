@@ -18,7 +18,8 @@ import {
   sessionsResumeRpc,
 } from "../shared/agy";
 import { agySettings } from "../shared/settings";
-import { openPluginSettings } from "./openers";
+
+const REFRESH_PRESETS = [15, 30, 60, 120, 240];
 
 function fmtPct(value: number | null): string {
   return value === null || value === undefined ? "?" : `${Math.round(value)}%`;
@@ -91,69 +92,108 @@ function QuotaBar({
   );
 }
 
-function QuotaRow({
+function QuotaTile({
   label,
   value,
   reset,
   disabled,
-  accent,
-  track,
-  text,
-  muted,
-  danger,
-  compact,
+  theme,
 }: {
   label: string;
   value: number | null;
   reset: number | null;
   disabled: boolean;
-  accent: string;
-  track: string;
-  text: string;
-  muted: string;
-  danger: string;
-  compact: boolean;
+  theme: PluginScreenProps["theme"];
 }) {
   const expired = !disabled && reset !== null && reset <= Date.now();
   const empty = !disabled && !expired && value !== null && value <= 0;
-  const countdown = disabled ? "" : fmtCompact(reset);
-  const resetText = disabled
-    ? ""
-    : reset === null
-      ? "重置时间未知"
-      : expired
-        ? `${fmtClock(reset)} 已重置`
-        : `${fmtClock(reset)} 重置 · ${countdown}`;
+  const color = disabled || expired
+    ? theme.colors.foregroundMuted
+    : empty || (value !== null && value <= 10)
+      ? theme.colors.statusDanger
+      : value !== null && value <= 30
+        ? theme.colors.statusWarning
+        : theme.colors.accent;
+  const hint = disabled
+    ? "不可用"
+    : expired
+      ? "已重置"
+      : reset === null
+        ? "—"
+        : `${fmtClock(reset)} · ${fmtCompact(reset)}`;
+
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 22 }}>
-      <Text style={{ width: compact ? 92 : 118, color: text, fontSize: 11 }} numberOfLines={1}>
-        {label}
-      </Text>
-      <View style={{ width: compact ? 62 : 96 }}>
-        <QuotaBar
-          value={expired ? 0 : value}
-          color={expired ? track : accent}
-          track={track}
-          height={4}
-        />
-      </View>
-      <Text
-        style={{
-          width: compact ? 64 : 82,
-          color: empty ? danger : text,
-          fontSize: 11,
-          fontWeight: empty ? "600" : "400",
-        }}
-        numberOfLines={1}
-      >
-        {disabled ? "不可用" : expired ? "—" : value === null ? "—" : empty ? "已用完" : `剩余 ${fmtPct(value)}`}
-      </Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flex: 1 }}>
-        {countdown ? <Icon name="Clock" size={10} color={muted} /> : null}
-        <Text style={{ color: muted, fontSize: 10 }} numberOfLines={1}>
-          {resetText}
+    <View style={{ flexBasis: "47%", flexGrow: 1, minWidth: 118, gap: 5 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <Text
+          style={{ color: theme.colors.foregroundMuted, fontSize: 10, fontWeight: "500" }}
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
+        <Text
+          style={{
+            color,
+            fontSize: 12,
+            fontWeight: "600",
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {disabled || expired || value === null ? "—" : `${Math.round(value)}%`}
         </Text>
       </View>
+      <QuotaBar
+        value={disabled || expired ? 0 : value}
+        color={color}
+        track={theme.colors.surface2}
+        height={4}
+      />
+      <Text
+        style={{ color: theme.colors.foregroundMuted, fontSize: 9.5 }}
+        numberOfLines={1}
+      >
+        {hint}
+      </Text>
+    </View>
+  );
+}
+
+function StatTile({
+  label,
+  value,
+  color,
+  theme,
+}: {
+  label: string;
+  value: number;
+  color: string;
+  theme: PluginScreenProps["theme"];
+}) {
+  return (
+    <View
+      style={{
+        flexGrow: 1,
+        flexBasis: "18%",
+        minWidth: 88,
+        backgroundColor: theme.colors.surface1,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        borderRadius: 12,
+        padding: 10,
+        gap: 2,
+      }}
+    >
+      <Text
+        style={{
+          color,
+          fontSize: 18,
+          fontWeight: "600",
+          fontVariant: ["tabular-nums"],
+        }}
+      >
+        {value}
+      </Text>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>{label}</Text>
     </View>
   );
 }
@@ -263,6 +303,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const toast = useToast();
 
   const [showClosed, setShowClosed] = useState(false);
+  const [showControlInfo, setShowControlInfo] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [resume, setResume] = useState(true);
   const [bindingSessionId, setBindingSessionId] = useState<string | null>(
@@ -293,6 +334,18 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const settings = useSettings(agySettings);
   const refreshMinutes =
     settings.status === "ready" ? settings.values.refreshIntervalMinutes : 60;
+  const saveInterval = (minutes: number) => {
+    if (settings.status !== "ready" || settings.saving) return;
+    void settings
+      .save({ refreshIntervalMinutes: minutes }, settings.revision)
+      .then((ok) => {
+        if (ok) {
+          toast.show(`自动刷新间隔已设为 ${minutes} 分钟`, { variant: "success" });
+        } else {
+          toast.error(settings.saveError ?? "刷新间隔保存失败");
+        }
+      });
+  };
 
   const refreshMutation = useMutation({
     mutationFn: async (email: string | null) => {
@@ -513,37 +566,103 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const styles = useMemo(
     () => ({
       screen: { flex: 1, backgroundColor: theme.colors.surface0 },
-      content: { padding: layout.compact ? 14 : 22, paddingBottom: 24 },
-      inner: { width: "100%" as const, maxWidth: 860, alignSelf: "center" as const, gap: 10 },
+      content: { padding: layout.compact ? 14 : 28, paddingBottom: 32 },
+      inner: { width: "100%" as const, maxWidth: 1180, alignSelf: "center" as const, gap: 16 },
       header: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
         justifyContent: "space-between" as const,
-        gap: 12,
+        gap: 20,
+      },
+      headerActions: {
+        flexDirection: layout.compact ? ("column" as const) : ("row" as const),
+        alignItems: layout.compact ? ("flex-start" as const) : ("center" as const),
+        gap: 10,
+      },
+      refreshControl: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 },
+      segment: {
+        flexDirection: "row" as const,
+        backgroundColor: theme.colors.surface2,
+        borderRadius: 9,
+        padding: 2,
+        gap: 1,
+      },
+      segmentItem: {
+        borderRadius: 7,
+        paddingHorizontal: 9,
+        paddingVertical: 5,
+      },
+      segmentItemActive: {
+        backgroundColor: theme.colors.surface1,
+      },
+      segmentText: {
+        color: theme.colors.foregroundMuted,
+        fontSize: 11,
+        fontWeight: "500" as const,
+      },
+      segmentTextActive: {
+        color: theme.colors.foreground,
+        fontWeight: "600" as const,
       },
       eyebrow: {
         color: theme.colors.foregroundMuted,
         fontSize: 10,
-        letterSpacing: 1.4,
+        letterSpacing: 1.6,
         fontWeight: "600" as const,
       },
       title: {
         color: theme.colors.foreground,
-        fontSize: layout.compact ? 20 : 24,
-        fontWeight: "700" as const,
+        fontSize: layout.compact ? 24 : 30,
+        fontWeight: "600" as const,
+        letterSpacing: -0.4,
       },
-      faint: { color: theme.colors.foregroundMuted, fontSize: 11 },
-      autoBar: {
+      faint: { color: theme.colors.foregroundMuted, fontSize: 11.5 },
+      controlBar: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        flexWrap: "wrap" as const,
+        gap: 12,
         backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.border,
         borderWidth: 1,
-        borderRadius: 10,
-        padding: layout.compact ? 10 : 12,
+        borderRadius: 14,
+        paddingHorizontal: layout.compact ? 10 : 14,
+        paddingVertical: 8,
+      },
+      controlItem: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
-        gap: 12,
+        gap: 7,
       },
-      autoTitle: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" as const },
+      controlLabel: {
+        color: theme.colors.foreground,
+        fontSize: 12,
+        fontWeight: "500" as const,
+      },
+      controlDivider: {
+        width: 1,
+        height: 16,
+        backgroundColor: theme.colors.border,
+      },
+      controlInfoBtn: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 3,
+        paddingHorizontal: 6,
+        paddingVertical: 3,
+      },
+      controlInfoText: {
+        color: theme.colors.foregroundMuted,
+        fontSize: 11,
+      },
+      controlInfo: {
+        backgroundColor: theme.colors.surface1,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        borderRadius: 12,
+        padding: 12,
+        gap: 4,
+      },
       warnBox: {
         backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.statusWarning,
@@ -585,21 +704,87 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.border,
         borderWidth: 1,
-        borderRadius: 12,
-        padding: layout.compact ? 12 : 14,
+        borderRadius: 16,
+        padding: layout.compact ? 12 : 16,
+        gap: 12,
+      },
+      columns: {
+        flexDirection: layout.compact ? ("column" as const) : ("row" as const),
+        alignItems: "flex-start" as const,
+        gap: 16,
+      },
+      accountsColumn: {
+        flexBasis: layout.compact ? ("100%" as const) : ("40%" as const),
+        flexGrow: 0,
+        flexShrink: 0,
+        minWidth: layout.compact ? undefined : 380,
+        gap: 12,
+      },
+      sessionsColumn: {
+        flex: 1,
+        minWidth: 0,
+        gap: 12,
+      },
+      columnHeader: {
+        flexDirection: "row" as const,
+        alignItems: "flex-end" as const,
+        justifyContent: "space-between" as const,
+        gap: 12,
+      },
+      accountStack: { gap: 12 },
+      statsRow: {
+        flexDirection: "row" as const,
+        flexWrap: "wrap" as const,
         gap: 8,
+      },
+      statTile: {
+        flexGrow: 1,
+        flexBasis: "18%" as const,
+        minWidth: 88,
+        backgroundColor: theme.colors.surface1,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        borderRadius: 12,
+        padding: 10,
+        gap: 2,
+      },
+      statValue: {
+        fontSize: 18,
+        fontWeight: "600" as const,
+        fontVariant: ["tabular-nums"] as const,
+      },
+      statLabel: { color: theme.colors.foregroundMuted, fontSize: 10 },
+      statChips: {
+        flexDirection: "row" as const,
+        flexWrap: "wrap" as const,
+        gap: 6,
+      },
+      statChip: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 5,
+        backgroundColor: theme.colors.surface2,
+        borderRadius: 999,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+      },
+      statChipText: { color: theme.colors.foregroundMuted, fontSize: 10 },
+      quotaGrid: {
+        flexDirection: "row" as const,
+        flexWrap: "wrap" as const,
+        gap: 10,
       },
       cardHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: 10 },
       avatar: {
-        width: 34,
-        height: 34,
-        borderRadius: 17,
+        width: 38,
+        height: 38,
+        borderRadius: 19,
         backgroundColor: theme.colors.surface2,
         alignItems: "center" as const,
         justifyContent: "center" as const,
       },
-      avatarText: { color: theme.colors.foreground, fontSize: 14, fontWeight: "700" as const },
-      email: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600" as const },
+      avatarText: { color: theme.colors.foreground, fontSize: 15, fontWeight: "600" as const },
+      email: { color: theme.colors.foreground, fontSize: 13.5, fontWeight: "600" as const },
       usingBadge: {
         borderColor: theme.colors.statusSuccess,
         borderWidth: 1,
@@ -608,16 +793,19 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         paddingVertical: 1,
       },
       usingText: { color: theme.colors.statusSuccess, fontSize: 10, fontWeight: "600" as const },
-      quotaList: { gap: 4, marginTop: 2 },
       cardFooter: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
         justifyContent: "space-between" as const,
         borderTopWidth: 1,
         borderTopColor: theme.colors.border,
-        paddingTop: 8,
-        marginTop: 2,
+        paddingTop: 10,
+        marginTop: 0,
         gap: 8,
+      },
+      currentText: {
+        color: theme.colors.foregroundMuted,
+        fontSize: 11,
       },
       switchBtn: {
         borderColor: theme.colors.border,
@@ -627,14 +815,12 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         paddingVertical: 5,
       },
       switchBtnText: { color: theme.colors.accent, fontSize: 12, fontWeight: "600" as const },
-      sectionHeader: {
-        flexDirection: "row" as const,
-        alignItems: "center" as const,
-        justifyContent: "space-between" as const,
-        marginTop: 12,
-        gap: 8,
+      sectionTitle: {
+        color: theme.colors.foreground,
+        fontSize: 18,
+        fontWeight: "600" as const,
+        letterSpacing: -0.2,
       },
-      sectionTitle: { color: theme.colors.foreground, fontSize: 15, fontWeight: "700" as const },
       pill: {
         borderColor: theme.colors.border,
         borderWidth: 1,
@@ -649,9 +835,14 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.border,
         borderWidth: 1,
-        borderRadius: 10,
-        padding: layout.compact ? 10 : 12,
+        borderRadius: 14,
+        padding: layout.compact ? 12 : 14,
         gap: 8,
+      },
+      sessionGrid: {
+        flexDirection: "row" as const,
+        flexWrap: "wrap" as const,
+        gap: 12,
       },
       sessionRow: {
         flexDirection: "row" as const,
@@ -742,7 +933,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       },
       bottomInner: {
         width: "100%" as const,
-        maxWidth: 860,
+        maxWidth: 1180,
         alignSelf: "center" as const,
         flexDirection: "row" as const,
         alignItems: "center" as const,
@@ -783,6 +974,18 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   ).length;
   const sessions = sessionsQuery.data?.sessions ?? [];
   const externalProcesses = sessionsQuery.data?.externalProcesses ?? [];
+  const runningCount = sessions.filter((session) => session.status === "running").length;
+  const idleCount = sessions.filter((session) => session.status === "idle").length;
+  const boundSessionCount = sessions.filter((session) => session.boundAccount).length;
+  const quotaErrorCount = sessions.filter((session) => session.quotaError).length;
+  const sessionCountByAccount = (() => {
+    const counts = new Map<string, number>();
+    for (const session of sessions) {
+      const email = session.boundAccount ?? session.account ?? "未识别";
+      counts.set(email, (counts.get(email) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  })();
   const sessionBindings = autoQuery.data?.sessionBindings ?? {};
   const boundCountByEmail = useMemo(() => {
     const counts = new Map<string, number>();
@@ -839,22 +1042,43 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.inner}>
           <View style={styles.header}>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, gap: 5 }}>
               <Text style={styles.eyebrow}>ANTIGRAVITY</Text>
               <Text style={styles.title}>账号与额度</Text>
               <Text style={styles.faint}>
-                上次探测 {lastProbe ? `${fmtClock(lastProbe)} · ${fmtAgo(lastProbe)}` : "尚未探测"} · 每 {refreshMinutes} 分钟自动刷新
+                上次探测 {lastProbe ? `${fmtClock(lastProbe)} · ${fmtAgo(lastProbe)}` : "尚未探测"}
+                {" · "}
+                自动刷新每 {refreshMinutes} 分钟
               </Text>
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <IconButton
-                icon="Settings2"
-                label="刷新间隔设置"
-                color={theme.colors.foreground}
-                background={theme.colors.surface2}
-                onPress={() => openPluginSettings("settings")}
-                size={38}
-              />
+            <View style={styles.headerActions}>
+              <View style={styles.refreshControl}>
+                <Text style={styles.faint}>自动刷新</Text>
+                <View style={styles.segment}>
+                  {REFRESH_PRESETS.map((minutes) => {
+                    const active = refreshMinutes === minutes;
+                    return (
+                      <Pressable
+                        key={minutes}
+                        accessibilityRole="button"
+                        accessibilityLabel={`每 ${minutes} 分钟自动刷新`}
+                        disabled={settings.status !== "ready" || settings.saving}
+                        onPress={() => saveInterval(minutes)}
+                        style={[styles.segmentItem, active ? styles.segmentItemActive : null]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentText,
+                            active ? styles.segmentTextActive : null,
+                          ]}
+                        >
+                          {minutes < 60 ? `${minutes}m` : `${minutes / 60}h`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
               <IconButton
                 icon="RotateCw"
                 label="刷新所有账号额度"
@@ -862,42 +1086,99 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 color={theme.colors.foreground}
                 background={theme.colors.surface2}
                 onPress={() => refreshMutation.mutate(null)}
-                size={38}
+                size={36}
               />
             </View>
           </View>
 
-          <View style={styles.autoBar}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.autoTitle}>
-                账号锁定守护
-                {lockEnabled && pinnedAccount ? `（${pinnedAccount}）` : ""}
-              </Text>
-              <Text style={styles.faint} numberOfLines={2}>
-                每 30 秒检查 Keyring，防旧 agy 覆写并清理旧账号空闲会话；与 CC Switch 双向同步
+          <View style={styles.controlBar}>
+            <View style={styles.controlItem}>
+              <Icon
+                name="ShieldCheck"
+                size={14}
+                color={lockEnabled ? theme.colors.accent : theme.colors.foregroundMuted}
+              />
+              <Text style={styles.controlLabel}>锁定守护</Text>
+              <Toggle
+                checked={lockEnabled}
+                disabled={guardMutation.isPending}
+                onChange={() =>
+                  guardMutation.mutate({
+                    enabled: !lockEnabled,
+                    pinnedAccount: !lockEnabled ? (current ?? pinnedAccount) : undefined,
+                  })
+                }
+                onColor={theme.colors.accent}
+                offColor={theme.colors.surface2}
+                knobOn={theme.colors.accentForeground}
+                knobOff={theme.colors.foregroundMuted}
+                width={32}
+                height={17}
+              />
+            </View>
+
+            <View style={styles.controlDivider} />
+
+            <View style={styles.controlItem}>
+              <Icon
+                name="Zap"
+                size={14}
+                color={autoEnabled ? theme.colors.accent : theme.colors.foregroundMuted}
+              />
+              <Text style={styles.controlLabel}>自动切号</Text>
+              <Toggle
+                checked={autoEnabled}
+                disabled={autoMutation.isPending}
+                onChange={() => autoMutation.mutate(!autoEnabled)}
+                onColor={theme.colors.accent}
+                offColor={theme.colors.surface2}
+                knobOn={theme.colors.accentForeground}
+                knobOff={theme.colors.foregroundMuted}
+                width={32}
+                height={17}
+              />
+            </View>
+
+            <View style={{ flex: 1 }} />
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showControlInfo ? "收起控制详情" : "展开控制详情"}
+              onPress={() => setShowControlInfo((value) => !value)}
+              style={({ pressed }) => [styles.controlInfoBtn, { opacity: pressed ? 0.7 : 1 }]}
+            >
+              <Text style={styles.controlInfoText}>{showControlInfo ? "收起" : "详情"}</Text>
+              <Icon
+                name={showControlInfo ? "ChevronUp" : "ChevronDown"}
+                size={13}
+                color={theme.colors.foregroundMuted}
+              />
+            </Pressable>
+          </View>
+
+          {showControlInfo ? (
+            <View style={styles.controlInfo}>
+              <Text style={styles.faint}>
+                锁定守护：每 30 秒检查 Keyring，防旧 agy 覆写并清理旧账号空闲会话
+                {lockEnabled && pinnedAccount ? ` · 固定 ${pinnedAccount}` : ""}
               </Text>
               {lastGuardRestore ? (
-                <Text style={[styles.faint, { color: theme.colors.statusWarning }]} numberOfLines={1}>
-                  最近恢复：{lastGuardRestore.overwrittenBy ?? "?"} → {lastGuardRestore.restoredTo} ·{" "}
-                  {fmtAgo(lastGuardRestore.at)}
+                <Text style={[styles.faint, { color: theme.colors.statusWarning }]}>
+                  最近恢复 {lastGuardRestore.overwrittenBy ?? "?"} →{" "}
+                  {lastGuardRestore.restoredTo} · {fmtAgo(lastGuardRestore.at)}
                 </Text>
               ) : null}
+              <Text style={styles.faint}>
+                自动切号：每分钟检查额度与本地报错，额度低才探测并切换
+                {excludedCount > 0 ? ` · 已排除 ${excludedCount} 个` : ""}
+              </Text>
+              <Text style={styles.faint}>
+                {autoQuery.data?.lastSwitch
+                  ? `最近切换 ${autoQuery.data.lastSwitch.from ?? "?"} → ${autoQuery.data.lastSwitch.to} · ${fmtAgo(autoQuery.data.lastSwitch.at)}`
+                  : autoQuery.data?.lastEvent ?? "自动切号尚未触发"}
+              </Text>
             </View>
-            <Toggle
-              checked={lockEnabled}
-              disabled={guardMutation.isPending}
-              onChange={() =>
-                guardMutation.mutate({
-                  enabled: !lockEnabled,
-                  pinnedAccount: !lockEnabled ? (current ?? pinnedAccount) : undefined,
-                })
-              }
-              onColor={theme.colors.accent}
-              offColor={theme.colors.surface2}
-              knobOn={theme.colors.accentForeground}
-              knobOff={theme.colors.foregroundMuted}
-            />
-          </View>
+          ) : null}
 
           {conflictingExternals.length > 0 ? (
             <View style={styles.warnBox}>
@@ -918,194 +1199,232 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             </View>
           ) : null}
 
-          <View style={styles.autoBar}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.autoTitle}>
-                自动切号
-                {excludedCount > 0 ? `（已排除 ${excludedCount} 个账号）` : ""}
-              </Text>
-              <Text style={styles.faint} numberOfLines={1}>
-                每分钟检查缓存额度与本地报错；额度低才探测并切换
-              </Text>
-              <Text style={styles.faint} numberOfLines={1}>
-                {autoQuery.data?.lastSwitch
-                  ? `最近：${autoQuery.data.lastSwitch.from ?? "?"} → ${autoQuery.data.lastSwitch.to} · ${fmtAgo(autoQuery.data.lastSwitch.at)}`
-                  : autoQuery.data?.lastEvent ?? "尚未触发"}
-              </Text>
-            </View>
-            <Toggle
-              checked={autoEnabled}
-              disabled={autoMutation.isPending}
-              onChange={() => autoMutation.mutate(!autoEnabled)}
-              onColor={theme.colors.accent}
-              offColor={theme.colors.surface2}
-              knobOn={theme.colors.accentForeground}
-              knobOff={theme.colors.foregroundMuted}
-            />
-          </View>
-
-          {ordered.length === 0 ? (
-            <Text style={styles.empty}>没有账号</Text>
-          ) : (
-            ordered.map((account) => {
-              const isCurrent = account.email === current;
-              const autoAllowed = !excludedEmails.has(account.email.toLowerCase());
-              const boundCount = boundCountByEmail.get(account.email) ?? 0;
-              return (
-                <View key={account.email} style={styles.card}>
-                  <View style={styles.cardHeader}>
-                    <View style={styles.avatar}>
-                      <Text style={styles.avatarText}>{initialOf(account.email)}</Text>
-                    </View>
-                    <View style={{ flex: 1, gap: 1 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-                        <Text style={styles.email} numberOfLines={1}>
-                          {account.email}
-                        </Text>
-                        {isCurrent ? (
-                          <View style={styles.usingBadge}>
-                            <Text style={styles.usingText}>agy 在用</Text>
-                          </View>
-                        ) : null}
-                        {boundCount > 0 ? (
-                          <View style={styles.boundBadge}>
-                            <Text style={styles.boundBadgeText}>固定 {boundCount} 会话</Text>
-                          </View>
-                        ) : null}
+          <View style={styles.columns}>
+            <View style={styles.accountsColumn}>
+              <View style={styles.columnHeader}>
+                <View style={{ gap: 2 }}>
+                  <Text style={styles.sectionTitle}>账号</Text>
+                  <Text style={styles.faint} numberOfLines={1}>
+                    {ordered.length} 个账号{current ? ` · 当前 ${current}` : ""}
+                  </Text>
+                </View>
+              </View>
+              {ordered.length === 0 ? (
+                <Text style={styles.empty}>没有账号</Text>
+              ) : (
+                <View style={styles.accountStack}>
+                  {ordered.map((account) => {
+                const isCurrent = account.email === current;
+                const autoAllowed = !excludedEmails.has(account.email.toLowerCase());
+                const boundCount = boundCountByEmail.get(account.email) ?? 0;
+                return (
+                  <View key={account.email} style={styles.card}>
+                    <View style={styles.cardHeader}>
+                      <View style={styles.avatar}>
+                        <Text style={styles.avatarText}>{initialOf(account.email)}</Text>
                       </View>
-                      <Text style={styles.faint} numberOfLines={1}>
-                        {fmtAdded(account.addedAt)}
-                        {account.fresh ? "" : " · 缓存"}
+                      <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 6,
+                          }}
+                        >
+                          <Text style={styles.email} numberOfLines={1}>
+                            {account.email}
+                          </Text>
+                          {isCurrent ? (
+                            <View style={styles.usingBadge}>
+                              <Text style={styles.usingText}>agy 在用</Text>
+                            </View>
+                          ) : null}
+                          {boundCount > 0 ? (
+                            <View style={styles.boundBadge}>
+                              <Text style={styles.boundBadgeText}>固定 {boundCount}</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <Text style={styles.faint} numberOfLines={1}>
+                          {fmtAdded(account.addedAt)}
+                          {account.fresh ? "" : " · 缓存"} · {fmtAgo(account.at)}
+                        </Text>
+                      </View>
+                      <IconButton
+                        icon="RotateCw"
+                        label={`刷新 ${account.email} 的额度`}
+                        disabled={busy}
+                        color={theme.colors.foregroundMuted}
+                        background={theme.colors.surface2}
+                        onPress={() => refreshMutation.mutate(account.email)}
+                        size={28}
+                      />
+                    </View>
+
+                    <View style={styles.quotaGrid}>
+                      <QuotaTile
+                        label="Gemini 5h"
+                        value={account.five}
+                        reset={account.fiveReset}
+                        disabled={account.fiveDisabled}
+                        theme={theme}
+                      />
+                      <QuotaTile
+                        label="Gemini 周"
+                        value={account.weekly}
+                        reset={account.weeklyReset}
+                        disabled={account.weeklyDisabled}
+                        theme={theme}
+                      />
+                      <QuotaTile
+                        label="Claude/GPT 5h"
+                        value={account.thirdFive}
+                        reset={account.thirdFiveReset}
+                        disabled={account.thirdFiveDisabled}
+                        theme={theme}
+                      />
+                      <QuotaTile
+                        label="Claude/GPT 周"
+                        value={account.thirdWeekly}
+                        reset={account.thirdWeeklyReset}
+                        disabled={account.thirdWeeklyDisabled}
+                        theme={theme}
+                      />
+                    </View>
+
+                    <View style={styles.cardFooter}>
+                      {isCurrent ? (
+                        <Text style={styles.currentText}>当前登录账号</Text>
+                      ) : (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <Text style={styles.faint}>自动切号</Text>
+                          <Toggle
+                            checked={autoAllowed}
+                            disabled={autoAccountMutation.isPending}
+                            onChange={() =>
+                              autoAccountMutation.mutate({
+                                email: account.email,
+                                enabled: !autoAllowed,
+                              })
+                            }
+                            onColor={theme.colors.accent}
+                            offColor={theme.colors.surface2}
+                            knobOn={theme.colors.accentForeground}
+                            knobOff={theme.colors.foregroundMuted}
+                            width={34}
+                            height={18}
+                          />
+                        </View>
+                      )}
+                      {isCurrent ? null : (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`切换到 ${account.email}`}
+                          disabled={busy}
+                          onPress={() => switchMutation.mutate(account.email)}
+                          style={({ pressed }) => [
+                            styles.switchBtn,
+                            { opacity: busy ? 0.45 : pressed ? 0.6 : 1 },
+                          ]}
+                        >
+                          <Text style={styles.switchBtnText}>切换</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+                </View>
+              )}
+              {accountsQuery.error ? (
+                <Text style={styles.error}>
+                  读取账号失败：{String(accountsQuery.error)}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.sessionsColumn}>
+              <View style={styles.columnHeader}>
+                <View style={{ gap: 2 }}>
+                  <Text style={styles.sectionTitle}>会话</Text>
+                  <Text style={styles.faint} numberOfLines={1}>
+                    {sessions.length} 个会话 · 运行 {runningCount} · 空闲 {idleCount}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={showClosed ? "隐藏已关闭会话" : "显示已关闭会话"}
+                    onPress={() => setShowClosed((value) => !value)}
+                    style={[styles.pill, showClosed ? styles.pillActive : null]}
+                  >
+                    <Text style={[styles.pillText, showClosed ? styles.pillTextActive : null]}>
+                      已关闭
+                    </Text>
+                  </Pressable>
+                  <IconButton
+                    icon="RefreshCw"
+                    label="刷新会话列表"
+                    disabled={sessionsQuery.isFetching}
+                    color={theme.colors.foreground}
+                    background={theme.colors.surface2}
+                    onPress={() => sessionsQuery.refetch()}
+                    size={30}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.statsRow}>
+                <StatTile
+                  label="全部会话"
+                  value={sessions.length}
+                  color={theme.colors.foreground}
+                  theme={theme}
+                />
+                <StatTile
+                  label="运行中"
+                  value={runningCount}
+                  color={theme.colors.statusSuccess}
+                  theme={theme}
+                />
+                <StatTile
+                  label="空闲"
+                  value={idleCount}
+                  color={theme.colors.statusWarning}
+                  theme={theme}
+                />
+                <StatTile
+                  label="固定账号"
+                  value={boundSessionCount}
+                  color={theme.colors.accent}
+                  theme={theme}
+                />
+                <StatTile
+                  label="额度报错"
+                  value={quotaErrorCount}
+                  color={theme.colors.statusDanger}
+                  theme={theme}
+                />
+              </View>
+
+              {sessionCountByAccount.length > 0 ? (
+                <View style={styles.statChips}>
+                  {sessionCountByAccount.map(([email, count]) => (
+                    <View key={email} style={styles.statChip}>
+                      <Text style={styles.statChipText} numberOfLines={1}>
+                        {email === "未识别" ? email : email.split("@")[0]} · {count}
                       </Text>
                     </View>
-                    <Text style={styles.faint}>{fmtAgo(account.at)}</Text>
-                    <IconButton
-                      icon="RotateCw"
-                      label={`刷新 ${account.email} 的额度`}
-                      disabled={busy}
-                      color={theme.colors.foregroundMuted}
-                      background={theme.colors.surface2}
-                      onPress={() => refreshMutation.mutate(account.email)}
-                      size={28}
-                    />
-                  </View>
-
-                  <View style={styles.quotaList}>
-                    <QuotaRow
-                      label="Gemini 5 小时"
-                      value={account.five}
-                      reset={account.fiveReset}
-                      disabled={account.fiveDisabled}
-                      accent={theme.colors.accent}
-                      track={theme.colors.surface2}
-                      text={theme.colors.foreground}
-                      muted={theme.colors.foregroundMuted}
-                      danger={theme.colors.statusDanger}
-                      compact={layout.compact}
-                    />
-                    <QuotaRow
-                      label="Gemini 每周"
-                      value={account.weekly}
-                      reset={account.weeklyReset}
-                      disabled={account.weeklyDisabled}
-                      accent={theme.colors.accent}
-                      track={theme.colors.surface2}
-                      text={theme.colors.foreground}
-                      muted={theme.colors.foregroundMuted}
-                      danger={theme.colors.statusDanger}
-                      compact={layout.compact}
-                    />
-                    <QuotaRow
-                      label="Claude/GPT 5 小时"
-                      value={account.thirdFive}
-                      reset={account.thirdFiveReset}
-                      disabled={account.thirdFiveDisabled}
-                      accent={theme.colors.accent}
-                      track={theme.colors.surface2}
-                      text={theme.colors.foreground}
-                      muted={theme.colors.foregroundMuted}
-                      danger={theme.colors.statusDanger}
-                      compact={layout.compact}
-                    />
-                    <QuotaRow
-                      label="Claude/GPT 每周"
-                      value={account.thirdWeekly}
-                      reset={account.thirdWeeklyReset}
-                      disabled={account.thirdWeeklyDisabled}
-                      accent={theme.colors.accent}
-                      track={theme.colors.surface2}
-                      text={theme.colors.foreground}
-                      muted={theme.colors.foregroundMuted}
-                      danger={theme.colors.statusDanger}
-                      compact={layout.compact}
-                    />
-                  </View>
-
-                  <View style={styles.cardFooter}>
-                    {isCurrent ? (
-                      <Text style={styles.faint}>当前登录账号</Text>
-                    ) : (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        <Text style={styles.faint}>允许自动切到此账号</Text>
-                        <Toggle
-                          checked={autoAllowed}
-                          disabled={autoAccountMutation.isPending}
-                          onChange={() =>
-                            autoAccountMutation.mutate({ email: account.email, enabled: !autoAllowed })
-                          }
-                          onColor={theme.colors.accent}
-                          offColor={theme.colors.surface2}
-                          knobOn={theme.colors.accentForeground}
-                          knobOff={theme.colors.foregroundMuted}
-                          width={36}
-                          height={20}
-                        />
-                      </View>
-                    )}
-                    {isCurrent ? null : (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`切换到 ${account.email}`}
-                        disabled={busy}
-                        onPress={() => switchMutation.mutate(account.email)}
-                        style={({ pressed }) => [styles.switchBtn, { opacity: busy ? 0.45 : pressed ? 0.6 : 1 }]}
-                      >
-                        <Text style={styles.switchBtnText}>切换</Text>
-                      </Pressable>
-                    )}
-                  </View>
+                  ))}
                 </View>
-              );
-            })
-          )}
-
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>会话</Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={showClosed ? "隐藏已关闭会话" : "显示已关闭会话"}
-                onPress={() => setShowClosed((value) => !value)}
-                style={[styles.pill, showClosed ? styles.pillActive : null]}
-              >
-                <Text style={[styles.pillText, showClosed ? styles.pillTextActive : null]}>已关闭</Text>
-              </Pressable>
-              <IconButton
-                icon="RefreshCw"
-                label="刷新会话列表"
-                disabled={sessionsQuery.isFetching}
-                color={theme.colors.foreground}
-                background={theme.colors.surface2}
-                onPress={() => sessionsQuery.refetch()}
-                size={30}
-              />
-            </View>
-          </View>
+              ) : null}
 
           {sessions.length === 0 ? (
             <Text style={styles.empty}>没有会话</Text>
           ) : (
-            sessions.map((session) => {
+            <View style={styles.sessionGrid}>
+              {sessions.map((session) => {
               const picked = selected.has(session.id);
               const pickerOpen = bindingSessionId === session.id;
               const bound = session.boundAccount;
@@ -1123,7 +1442,11 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               return (
                 <View
                   key={session.id}
-                  style={[styles.session, picked ? styles.sessionPicked : null]}
+                  style={[
+                    styles.session,
+                    { flexBasis: layout.compact ? "100%" : "49%", flexGrow: 1 },
+                    picked ? styles.sessionPicked : null,
+                  ]}
                 >
                   <View style={styles.sessionRow}>
                     <Pressable
@@ -1321,15 +1644,17 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                   ) : null}
                 </View>
               );
-            })
+              })}
+            </View>
           )}
 
-          {accountsQuery.error ? (
-            <Text style={styles.error}>读取账号失败：{String(accountsQuery.error)}</Text>
-          ) : null}
-          {sessionsQuery.error ? (
-            <Text style={styles.error}>读取会话失败：{String(sessionsQuery.error)}</Text>
-          ) : null}
+              {sessionsQuery.error ? (
+                <Text style={styles.error}>
+                  读取会话失败：{String(sessionsQuery.error)}
+                </Text>
+              ) : null}
+            </View>
+          </View>
         </View>
       </ScrollView>
 

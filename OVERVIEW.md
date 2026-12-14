@@ -4,7 +4,7 @@ Manage the Antigravity (agy) accounts on this machine from Paseo: see each accou
 
 ## What it does
 
-The screen lists every account from CC Switch's agy account list. Each row shows the Gemini 5-hour and weekly windows plus the Claude/GPT 5-hour and weekly windows, with remaining percentage, reset time, and a countdown. The signed-in account is marked, and every account can be refreshed individually.
+The screen is split into two columns: accounts on the left and sessions on the right. Each account card shows the Gemini 5-hour and weekly windows plus the Claude/GPT 5-hour and weekly windows as a 2×2 set of mini progress bars, with remaining percentage, reset time, and a countdown. The signed-in account is marked, and every account can be refreshed individually. The session column shows total/running/idle/pinned/error counts, a per-account distribution, and each session's workspace, last activity, and binding state.
 
 Switching writes the selected credential to the GNOME keyring entry that agy uses, then verifies it. Sessions keep the account they started with, so the plugin can reload the ones that stopped because of a quota error and send "continue" to them.
 
@@ -14,7 +14,7 @@ Individual sessions can also be pinned to a fixed account. Pinned sessions launc
 
 Each Antigravity session shows a pill above its composer with the account it uses and the remaining 5-hour and weekly quota. Clicking opens a detail popover with progress bars for all four quota windows, reset countdowns, and the last refresh time; the button in its top-right corner refreshes that account.
 
-The quota refresh interval is configurable in Settings > Plugins > Antigravity Account Switch, from the gear button in the account panel header, or from the Command Center ("Antigravity 刷新间隔设置"). It defaults to 60 minutes.
+The quota refresh interval is set directly from the segmented control in the panel header. It defaults to 60 minutes.
 
 ## How quota checks work
 
