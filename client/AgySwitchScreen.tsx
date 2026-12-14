@@ -98,12 +98,14 @@ function QuotaTile({
   reset,
   disabled,
   theme,
+  columns = 2,
 }: {
   label: string;
   value: number | null;
   reset: number | null;
   disabled: boolean;
   theme: PluginScreenProps["theme"];
+  columns?: number;
 }) {
   const expired = !disabled && reset !== null && reset <= Date.now();
   const empty = !disabled && !expired && value !== null && value <= 0;
@@ -123,7 +125,14 @@ function QuotaTile({
         : `${fmtClock(reset)} · ${fmtCompact(reset)}`;
 
   return (
-    <View style={{ flexBasis: "47%", flexGrow: 1, minWidth: 118, gap: 5 }}>
+    <View
+      style={{
+        flexBasis: columns >= 4 ? "22%" : "47%",
+        flexGrow: 1,
+        minWidth: columns >= 4 ? 88 : 130,
+        gap: 4,
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <Text
           style={{ color: theme.colors.foregroundMuted, fontSize: 10, fontWeight: "500" }}
@@ -720,9 +729,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.border,
         borderWidth: 1,
-        borderRadius: 16,
-        padding: layout.compact ? 12 : 16,
-        gap: 12,
+        borderRadius: 14,
+        padding: layout.compact ? 10 : 12,
+        gap: 8,
       },
       columns: {
         flexDirection: layout.compact ? ("column" as const) : ("row" as const),
@@ -788,18 +797,33 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       quotaGrid: {
         flexDirection: "row" as const,
         flexWrap: "wrap" as const,
-        gap: 10,
+        gap: 8,
       },
-      cardHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: 10 },
+      cardHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 },
+      cardActions: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 6,
+        flexShrink: 0,
+      },
+      autoInline: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 3,
+      },
+      autoMiniLabel: {
+        color: theme.colors.foregroundMuted,
+        fontSize: 9.5,
+      },
       avatar: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
+        width: 32,
+        height: 32,
+        borderRadius: 16,
         backgroundColor: theme.colors.surface2,
         alignItems: "center" as const,
         justifyContent: "center" as const,
       },
-      avatarText: { color: theme.colors.foreground, fontSize: 15, fontWeight: "600" as const },
+      avatarText: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" as const },
       email: { color: theme.colors.foreground, fontSize: 13.5, fontWeight: "600" as const },
       usingBadge: {
         borderColor: theme.colors.statusSuccess,
@@ -809,28 +833,14 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         paddingVertical: 1,
       },
       usingText: { color: theme.colors.statusSuccess, fontSize: 10, fontWeight: "600" as const },
-      cardFooter: {
-        flexDirection: "row" as const,
-        alignItems: "center" as const,
-        justifyContent: "space-between" as const,
-        borderTopWidth: 1,
-        borderTopColor: theme.colors.border,
-        paddingTop: 10,
-        marginTop: 0,
-        gap: 8,
-      },
-      currentText: {
-        color: theme.colors.foregroundMuted,
-        fontSize: 11,
-      },
       switchBtn: {
         borderColor: theme.colors.border,
         borderWidth: 1,
-        borderRadius: 8,
-        paddingHorizontal: 12,
-        paddingVertical: 5,
+        borderRadius: 7,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
       },
-      switchBtnText: { color: theme.colors.accent, fontSize: 12, fontWeight: "600" as const },
+      switchBtnText: { color: theme.colors.accent, fontSize: 11.5, fontWeight: "600" as const },
       sectionTitle: {
         color: theme.colors.foreground,
         fontSize: 18,
@@ -1287,15 +1297,52 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                           {account.fresh ? "" : " · 缓存"} · {fmtAgo(account.at)}
                         </Text>
                       </View>
-                      <IconButton
-                        icon="RotateCw"
-                        label={`刷新 ${account.email} 的额度`}
-                        disabled={busy}
-                        color={theme.colors.foregroundMuted}
-                        background={theme.colors.surface2}
-                        onPress={() => refreshMutation.mutate(account.email)}
-                        size={28}
-                      />
+                      <View style={styles.cardActions}>
+                        {!isCurrent ? (
+                          <View style={styles.autoInline}>
+                            <Text style={styles.autoMiniLabel}>自动</Text>
+                            <Toggle
+                              checked={autoAllowed}
+                              disabled={autoAccountMutation.isPending}
+                              onChange={() =>
+                                autoAccountMutation.mutate({
+                                  email: account.email,
+                                  enabled: !autoAllowed,
+                                })
+                              }
+                              onColor={theme.colors.accent}
+                              offColor={theme.colors.surface2}
+                              knobOn={theme.colors.accentForeground}
+                              knobOff={theme.colors.foregroundMuted}
+                              width={30}
+                              height={16}
+                            />
+                          </View>
+                        ) : null}
+                        <IconButton
+                          icon="RotateCw"
+                          label={`刷新 ${account.email} 的额度`}
+                          disabled={busy}
+                          color={theme.colors.foregroundMuted}
+                          background={theme.colors.surface2}
+                          onPress={() => refreshMutation.mutate(account.email)}
+                          size={26}
+                        />
+                        {!isCurrent ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`切换到 ${account.email}`}
+                            disabled={busy}
+                            onPress={() => switchMutation.mutate(account.email)}
+                            style={({ pressed }) => [
+                              styles.switchBtn,
+                              { opacity: busy ? 0.45 : pressed ? 0.6 : 1 },
+                            ]}
+                          >
+                            <Text style={styles.switchBtnText}>切换</Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
                     </View>
 
                     <View style={styles.quotaGrid}>
@@ -1305,6 +1352,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         reset={account.fiveReset}
                         disabled={account.fiveDisabled}
                         theme={theme}
+                        columns={showClaudeUsage ? 4 : 2}
                       />
                       <QuotaTile
                         label="Gemini 周"
@@ -1312,6 +1360,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         reset={account.weeklyReset}
                         disabled={account.weeklyDisabled}
                         theme={theme}
+                        columns={showClaudeUsage ? 4 : 2}
                       />
                       {showClaudeUsage ? (
                         <>
@@ -1321,6 +1370,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             reset={account.thirdFiveReset}
                             disabled={account.thirdFiveDisabled}
                             theme={theme}
+                            columns={4}
                           />
                           <QuotaTile
                             label="Claude/GPT 周"
@@ -1328,49 +1378,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             reset={account.thirdWeeklyReset}
                             disabled={account.thirdWeeklyDisabled}
                             theme={theme}
+                            columns={4}
                           />
                         </>
                       ) : null}
-                    </View>
-
-                    <View style={styles.cardFooter}>
-                      {isCurrent ? (
-                        <Text style={styles.currentText}>当前登录账号</Text>
-                      ) : (
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <Text style={styles.faint}>自动切号</Text>
-                          <Toggle
-                            checked={autoAllowed}
-                            disabled={autoAccountMutation.isPending}
-                            onChange={() =>
-                              autoAccountMutation.mutate({
-                                email: account.email,
-                                enabled: !autoAllowed,
-                              })
-                            }
-                            onColor={theme.colors.accent}
-                            offColor={theme.colors.surface2}
-                            knobOn={theme.colors.accentForeground}
-                            knobOff={theme.colors.foregroundMuted}
-                            width={34}
-                            height={18}
-                          />
-                        </View>
-                      )}
-                      {isCurrent ? null : (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`切换到 ${account.email}`}
-                          disabled={busy}
-                          onPress={() => switchMutation.mutate(account.email)}
-                          style={({ pressed }) => [
-                            styles.switchBtn,
-                            { opacity: busy ? 0.45 : pressed ? 0.6 : 1 },
-                          ]}
-                        >
-                          <Text style={styles.switchBtnText}>切换</Text>
-                        </Pressable>
-                      )}
                     </View>
                   </View>
                 );
