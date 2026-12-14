@@ -334,15 +334,31 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const settings = useSettings(agySettings);
   const refreshMinutes =
     settings.status === "ready" ? settings.values.refreshIntervalMinutes : 60;
+  const showClaudeUsage =
+    settings.status === "ready" ? settings.values.showClaudeUsage : true;
   const saveInterval = (minutes: number) => {
     if (settings.status !== "ready" || settings.saving) return;
     void settings
-      .save({ refreshIntervalMinutes: minutes }, settings.revision)
+      .save({ ...settings.values, refreshIntervalMinutes: minutes }, settings.revision)
       .then((ok) => {
         if (ok) {
           toast.show(`自动刷新间隔已设为 ${minutes} 分钟`, { variant: "success" });
         } else {
           toast.error(settings.saveError ?? "刷新间隔保存失败");
+        }
+      });
+  };
+  const saveShowClaudeUsage = (value: boolean) => {
+    if (settings.status !== "ready" || settings.saving) return;
+    void settings
+      .save({ ...settings.values, showClaudeUsage: value }, settings.revision)
+      .then((ok) => {
+        if (ok) {
+          toast.show(value ? "已显示 Claude 用量" : "已隐藏 Claude 用量", {
+            variant: "success",
+          });
+        } else {
+          toast.error(settings.saveError ?? "Claude 用量开关保存失败");
         }
       });
   };
@@ -714,14 +730,14 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         gap: 16,
       },
       accountsColumn: {
-        flexBasis: layout.compact ? ("100%" as const) : ("40%" as const),
-        flexGrow: 0,
-        flexShrink: 0,
-        minWidth: layout.compact ? undefined : 380,
+        flex: layout.compact ? undefined : 1,
+        width: layout.compact ? ("100%" as const) : undefined,
+        minWidth: 0,
         gap: 12,
       },
       sessionsColumn: {
-        flex: 1,
+        flex: layout.compact ? undefined : 1,
+        width: layout.compact ? ("100%" as const) : undefined,
         minWidth: 0,
         gap: 12,
       },
@@ -840,8 +856,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         gap: 8,
       },
       sessionGrid: {
-        flexDirection: "row" as const,
-        flexWrap: "wrap" as const,
         gap: 12,
       },
       sessionRow: {
@@ -1139,6 +1153,28 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               />
             </View>
 
+            <View style={styles.controlDivider} />
+
+            <View style={styles.controlItem}>
+              <Icon
+                name="BarChart3"
+                size={14}
+                color={showClaudeUsage ? theme.colors.accent : theme.colors.foregroundMuted}
+              />
+              <Text style={styles.controlLabel}>Claude 用量</Text>
+              <Toggle
+                checked={showClaudeUsage}
+                disabled={settings.status !== "ready" || settings.saving}
+                onChange={() => saveShowClaudeUsage(!showClaudeUsage)}
+                onColor={theme.colors.accent}
+                offColor={theme.colors.surface2}
+                knobOn={theme.colors.accentForeground}
+                knobOff={theme.colors.foregroundMuted}
+                width={32}
+                height={17}
+              />
+            </View>
+
             <View style={{ flex: 1 }} />
 
             <Pressable
@@ -1277,20 +1313,24 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         disabled={account.weeklyDisabled}
                         theme={theme}
                       />
-                      <QuotaTile
-                        label="Claude/GPT 5h"
-                        value={account.thirdFive}
-                        reset={account.thirdFiveReset}
-                        disabled={account.thirdFiveDisabled}
-                        theme={theme}
-                      />
-                      <QuotaTile
-                        label="Claude/GPT 周"
-                        value={account.thirdWeekly}
-                        reset={account.thirdWeeklyReset}
-                        disabled={account.thirdWeeklyDisabled}
-                        theme={theme}
-                      />
+                      {showClaudeUsage ? (
+                        <>
+                          <QuotaTile
+                            label="Claude/GPT 5h"
+                            value={account.thirdFive}
+                            reset={account.thirdFiveReset}
+                            disabled={account.thirdFiveDisabled}
+                            theme={theme}
+                          />
+                          <QuotaTile
+                            label="Claude/GPT 周"
+                            value={account.thirdWeekly}
+                            reset={account.thirdWeeklyReset}
+                            disabled={account.thirdWeeklyDisabled}
+                            theme={theme}
+                          />
+                        </>
+                      ) : null}
                     </View>
 
                     <View style={styles.cardFooter}>
@@ -1444,7 +1484,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                   key={session.id}
                   style={[
                     styles.session,
-                    { flexBasis: layout.compact ? "100%" : "49%", flexGrow: 1 },
                     picked ? styles.sessionPicked : null,
                   ]}
                 >

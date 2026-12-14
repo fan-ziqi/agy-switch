@@ -3,11 +3,12 @@ import type {
   PluginComposerPillItemProps,
   PluginComposerPillPopoverProps,
 } from "@getpaseo/plugin/client";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { accountsListRpc, accountsRefreshRpc, sessionsListRpc } from "../shared/agy";
+import { agySettings } from "../shared/settings";
 
 const SESSIONS_KEY = ["agy-switch", "sessions", false] as const;
 const ACCOUNTS_KEY = ["agy-switch", "accounts"] as const;
@@ -196,6 +197,9 @@ export function AccountDetailPopover({
   openScreen,
 }: PluginComposerPillPopoverProps) {
   const { session, email, account, current } = usePillData(agentId);
+  const settings = useSettings(agySettings);
+  const showClaudeUsage =
+    settings.status === "ready" ? settings.values.showClaudeUsage : true;
   const refreshAccount = useRpc(accountsRefreshRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -305,20 +309,24 @@ export function AccountDetailPopover({
           reset={account?.weeklyReset ?? null}
           theme={theme}
         />
-        <QuotaBar
-          label="Claude/GPT 5 小时"
-          value={account?.thirdFive ?? null}
-          disabled={account?.thirdFiveDisabled ?? false}
-          reset={account?.thirdFiveReset ?? null}
-          theme={theme}
-        />
-        <QuotaBar
-          label="Claude/GPT 每周"
-          value={account?.thirdWeekly ?? null}
-          disabled={account?.thirdWeeklyDisabled ?? false}
-          reset={account?.thirdWeeklyReset ?? null}
-          theme={theme}
-        />
+        {showClaudeUsage ? (
+          <>
+            <QuotaBar
+              label="Claude/GPT 5 小时"
+              value={account?.thirdFive ?? null}
+              disabled={account?.thirdFiveDisabled ?? false}
+              reset={account?.thirdFiveReset ?? null}
+              theme={theme}
+            />
+            <QuotaBar
+              label="Claude/GPT 每周"
+              value={account?.thirdWeekly ?? null}
+              disabled={account?.thirdWeeklyDisabled ?? false}
+              reset={account?.thirdWeeklyReset ?? null}
+              theme={theme}
+            />
+          </>
+        ) : null}
       </View>
 
       {!account ? (

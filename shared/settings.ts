@@ -8,6 +8,7 @@ export const agySettings = defineSettings({
   version: 1,
   schema: z.object({
     refreshIntervalMinutes: z.number().int().min(5).max(1440).default(60),
+    showClaudeUsage: z.boolean().default(true),
   }),
 });
 
