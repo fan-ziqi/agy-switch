@@ -1,13 +1,14 @@
 import type { RpcInput } from "@getpaseo/plugin";
 import {
   helper,
+  knownAccountEmails,
   latestCcSwitchSwitchMs,
   quotaErrorSignals,
   readSessions,
   reloadSessions,
   resumeAgents,
 } from "./agy";
-import { logAuto, readState, toStatus, writeState } from "./state";
+import { logAuto, normalizeEmail, readState, toStatus, writeState } from "./state";
 import { autoSetAccountRpc, autoSetRpc, autoStatusRpc, guardSetRpc } from "../shared/agy";
 
 const SCAN_MS = 60_000;
@@ -172,7 +173,7 @@ export async function guardTick() {
 }
 
 async function tick() {
-  const state = readState();
+  const state = withKnownExclusions(readState());
   if (ticking) return;
   const hasBindings = Object.keys(state.sessionBindings).length > 0;
   if (!state.enabled && !state.lockEnabled && !hasBindings) return;
@@ -347,15 +348,33 @@ export function startAutoSwitch() {
   };
 }
 
+/**
+ * Drops exclusions for accounts that no longer exist in CC Switch. Removed
+ * accounts used to linger in auto.json and inflate the excluded-account count
+ * even though they were never listed in the UI.
+ */
+function withKnownExclusions(state: ReturnType<typeof readState>) {
+  const known = knownAccountEmails();
+  if (known === null) return state;
+  const knownSet = new Set(known);
+  const disabled = state.disabledAccounts.filter((email) => knownSet.has(email));
+  if (disabled.length === state.disabledAccounts.length) return state;
+  const removed = state.disabledAccounts.filter((email) => !knownSet.has(email));
+  logAuto(`pruned stale excluded accounts: ${removed.join(", ")}`);
+  return writeState({ disabledAccounts: disabled });
+}
+
 export async function getAutoStatus(_input: RpcInput<typeof autoStatusRpc>) {
-  return toStatus(readState());
+  return toStatus(withKnownExclusions(readState()));
 }
 
 export async function setAutoAccount(input: RpcInput<typeof autoSetAccountRpc>) {
   const state = readState();
+  const email = normalizeEmail(input.email);
+  if (!email) return toStatus(state);
   const disabled = new Set(state.disabledAccounts);
-  if (input.enabled) disabled.delete(input.email);
-  else disabled.add(input.email);
+  if (input.enabled) disabled.delete(email);
+  else disabled.add(email);
   return toStatus(writeState({ disabledAccounts: Array.from(disabled), updatedAt: Date.now() }));
 }
 

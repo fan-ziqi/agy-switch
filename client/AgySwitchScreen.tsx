@@ -767,6 +767,15 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     if (b.email === current) return 1;
     return a.email.localeCompare(b.email);
   });
+  const excludedEmails = useMemo(
+    () => new Set(disabledAccounts.map((email) => email.toLowerCase())),
+    [disabledAccounts],
+  );
+  // Count only accounts that are actually listed. The persisted list can hold
+  // emails of accounts removed from CC Switch; they must not inflate the label.
+  const excludedCount = ordered.filter((account) =>
+    excludedEmails.has(account.email.toLowerCase()),
+  ).length;
   const sessions = sessionsQuery.data?.sessions ?? [];
   const externalProcesses = sessionsQuery.data?.externalProcesses ?? [];
   const sessionBindings = autoQuery.data?.sessionBindings ?? {};
@@ -898,7 +907,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={styles.autoTitle}>
                 自动切号
-                {disabledAccounts.length > 0 ? `（已排除 ${disabledAccounts.length} 个账号）` : ""}
+                {excludedCount > 0 ? `（已排除 ${excludedCount} 个账号）` : ""}
               </Text>
               <Text style={styles.faint} numberOfLines={1}>
                 每分钟检查缓存额度与本地报错；额度低才探测并切换
@@ -925,7 +934,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
           ) : (
             ordered.map((account) => {
               const isCurrent = account.email === current;
-              const autoAllowed = !disabledAccounts.includes(account.email);
+              const autoAllowed = !excludedEmails.has(account.email.toLowerCase());
               const boundCount = boundCountByEmail.get(account.email) ?? 0;
               return (
                 <View key={account.email} style={styles.card}>

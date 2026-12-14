@@ -148,6 +148,35 @@ export async function helper<T>(args: string[], timeout: number): Promise<T> {
   return TOKEN_COMMANDS.has(args[0]) ? withTokenFileSlot(runLocked) : runLocked();
 }
 
+/**
+ * Emails currently present in CC Switch's agy account store.
+ *
+ * Returns null when the store cannot be read so callers never mistake a read
+ * failure for "no accounts" and prune every saved exclusion.
+ */
+export function knownAccountEmails(): string[] | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, "utf8")) as {
+      accounts?: Record<
+        string,
+        { email?: unknown; credential?: Record<string, unknown> | null }
+      >;
+    };
+    const emails = new Set<string>();
+    for (const acc of Object.values(raw.accounts ?? {})) {
+      const cred = acc?.credential;
+      const addr =
+        (typeof cred?.id_token_email === "string" && cred.id_token_email) ||
+        (typeof acc?.email === "string" && acc.email) ||
+        null;
+      if (addr) emails.add(addr.trim().toLowerCase());
+    }
+    return Array.from(emails);
+  } catch {
+    return null;
+  }
+}
+
 function findAccountCredential(email: string): Record<string, unknown> | null {
   try {
     const raw = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, "utf8")) as {

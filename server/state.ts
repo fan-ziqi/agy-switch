@@ -26,6 +26,26 @@ export type AutoState = {
   sessionBindings: Record<string, string>;
 };
 
+export function normalizeEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const email = value.trim().toLowerCase();
+  return email || null;
+}
+
+export function normalizeEmails(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    const email = normalizeEmail(item);
+    if (email && !seen.has(email)) {
+      seen.add(email);
+      out.push(email);
+    }
+  }
+  return out;
+}
+
 function sanitizeBindings(value: unknown): Record<string, string> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const out: Record<string, string> = {};
@@ -51,9 +71,7 @@ export function readState(): AutoState {
     const raw = JSON.parse(fs.readFileSync(STATE_PATH, "utf8")) as Partial<AutoState>;
     return {
       enabled: raw.enabled === true,
-      disabledAccounts: Array.isArray(raw.disabledAccounts)
-        ? raw.disabledAccounts.filter((email): email is string => typeof email === "string")
-        : [],
+      disabledAccounts: normalizeEmails(raw.disabledAccounts),
       updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : null,
       lastCheck: typeof raw.lastCheck === "number" ? raw.lastCheck : null,
       lastEvent: typeof raw.lastEvent === "string" ? raw.lastEvent : null,
@@ -106,6 +124,9 @@ export function readState(): AutoState {
 
 export function writeState(patch: Partial<AutoState>): AutoState {
   const next = { ...readState(), ...patch };
+  if (patch.disabledAccounts !== undefined) {
+    next.disabledAccounts = normalizeEmails(patch.disabledAccounts);
+  }
   try {
     fs.mkdirSync(STATE_DIR, { recursive: true });
     const tmp = `${STATE_PATH}.tmp`;
