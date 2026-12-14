@@ -38,18 +38,20 @@ let guarding = false;
 let autoSwitching = false;
 let ccSyncedOnBoot = false;
 
-async function handleDrift(targetAccount: string | null): Promise<boolean> {
-  if (!targetAccount) return false;
+async function handleDrift(globalTargetAccount: string | null): Promise<boolean> {
   const sessions = await readSessions(false);
   const now = Date.now();
-  const stale = sessions.filter(
-    (session) =>
+  const stale = sessions.filter((session) => {
+    const expectedAccount = session.boundAccount ?? globalTargetAccount;
+    return (
+      expectedAccount !== null &&
       session.status !== "closed" &&
       session.account !== null &&
-      session.account !== targetAccount &&
+      session.account !== expectedAccount &&
       (session.quotaError || session.status === "idle") &&
-      now - (driftCooldowns.get(session.id) ?? 0) > DRIFT_COOLDOWN_MS,
-  );
+      now - (driftCooldowns.get(session.id) ?? 0) > DRIFT_COOLDOWN_MS
+    );
+  });
   if (stale.length === 0) return false;
 
   const quotaIds = new Set(stale.filter((s) => s.quotaError).map((s) => s.id));
@@ -172,15 +174,17 @@ export async function guardTick() {
 async function tick() {
   const state = readState();
   if (ticking) return;
-  if (!state.enabled && !state.lockEnabled) return;
+  const hasBindings = Object.keys(state.sessionBindings).length > 0;
+  if (!state.enabled && !state.lockEnabled && !hasBindings) return;
 
   ticking = true;
   const marked: string[] = [];
   try {
     // Even when auto-switch is disabled, clean up stale idle/quota-error
-    // sessions on old accounts so they cannot refresh and overwrite keyring.
-    if (state.lockEnabled && state.pinnedAccount) {
-      await handleDrift(state.pinnedAccount);
+    // sessions on old accounts (and bound sessions that haven't reloaded onto
+    // their bound account yet).
+    if ((state.lockEnabled && state.pinnedAccount) || hasBindings) {
+      await handleDrift(state.lockEnabled ? state.pinnedAccount : null);
     }
     if (!state.enabled) return;
 
@@ -268,8 +272,10 @@ async function tick() {
     const targetAccount = result.to ?? "";
     // Reload both quota-errored sessions (and resume them) AND idle sessions
     // on the old account (without resuming) so they don't overwrite keyring.
+    // Sessions bound to a fixed account are never touched by global auto-switch.
     const affected = before.filter(
       (session) =>
+        !session.boundAccount &&
         session.status !== "closed" &&
         session.account !== null &&
         session.account !== targetAccount &&

@@ -32,5 +32,14 @@ export default function contribute(client: PluginClientContext) {
       openScreen?.({ screenId: "main" });
     },
   });
+  client.addCommandCenterItem({
+    id: "bind-session-account",
+    title: "为当前会话固定 Antigravity 账号",
+    icon: "Pin",
+    context: "agent",
+    onSelect({ agent, openScreen }) {
+      openScreen?.({ screenId: "main", params: { bindAgentId: agent.id } });
+    },
+  });
   return () => {};
 }

@@ -4,11 +4,18 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PYTHON_SOURCE } from "./agy-helper";
-import { setPinnedAccount } from "./state";
+import {
+  getSessionBinding,
+  logAuto,
+  readState,
+  setPinnedAccount,
+  setSessionBinding,
+} from "./state";
 import {
   accountsListRpc,
   accountsRefreshRpc,
   accountsSwitchRpc,
+  sessionsBindRpc,
   sessionsListRpc,
   sessionsReloadRpc,
   sessionsResumeRpc,
@@ -36,6 +43,20 @@ function python(): Promise<string> {
   return pythonBinary;
 }
 const RESUME_PROMPT = "继续";
+const ACCOUNTS_PATH = path.join(os.homedir(), ".cc-switch", "agy_accounts.json");
+const TOKEN_PATH = path.join(
+  os.homedir(),
+  ".gemini",
+  "antigravity-cli",
+  "antigravity-oauth-token",
+);
+const SSH_ENV: Record<string, string> = {
+  SSH_CONNECTION: "1.2.3.4 1234 5.6.7.8 22",
+  SSH_CLIENT: "1.2.3.4 1234 22",
+  SSH_TTY: "/dev/pts/0",
+};
+const BOUND_OPEN_TIMEOUT_MS = 4_000;
+const BOUND_OPEN_POLL_MS = 150;
 
 type AccountsPayload = {
   current: string | null;
@@ -78,6 +99,34 @@ export async function withAgLock<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+// Strict lock hierarchy: tokenSlotTail -> agLock.
+// tokenSlotTail serializes writers/readers of ~/.gemini/antigravity-cli/antigravity-oauth-token
+// (bound session launches and quota probes), so neither can clobber the token file
+// while a bound agy acp process is reading it at startup.
+let tokenSlotTail: Promise<void> = Promise.resolve();
+const activeTokenReleases = new Set<() => void>();
+
+async function withTokenFileSlot<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void;
+  const previous = tokenSlotTail;
+  tokenSlotTail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+export function stopBoundSessionWaiters() {
+  for (const finish of Array.from(activeTokenReleases)) {
+    finish();
+  }
+  activeTokenReleases.clear();
+}
+
 const LOCKED_COMMANDS = new Set([
   "snapshot",
   "refresh",
@@ -89,9 +138,122 @@ const LOCKED_COMMANDS = new Set([
   "autoswitch",
 ]);
 
+const TOKEN_COMMANDS = new Set(["refresh", "autoswitch"]);
+
 export async function helper<T>(args: string[], timeout: number): Promise<T> {
-  const run = () => helperUnlocked<T>(args, timeout);
-  return LOCKED_COMMANDS.has(args[0]) ? withAgLock(run) : run();
+  const runLocked = () =>
+    LOCKED_COMMANDS.has(args[0])
+      ? withAgLock(() => helperUnlocked<T>(args, timeout))
+      : helperUnlocked<T>(args, timeout);
+  return TOKEN_COMMANDS.has(args[0]) ? withTokenFileSlot(runLocked) : runLocked();
+}
+
+function findAccountCredential(email: string): Record<string, unknown> | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, "utf8")) as {
+      accounts?: Record<
+        string,
+        { email?: unknown; credential?: Record<string, unknown> | null }
+      >;
+    };
+    const accounts = raw.accounts ?? {};
+    for (const acc of Object.values(accounts)) {
+      const cred = acc?.credential;
+      const addr =
+        (typeof cred?.id_token_email === "string" && cred.id_token_email) ||
+        (typeof acc?.email === "string" && acc.email) ||
+        null;
+      if (addr === email && cred && typeof cred === "object") {
+        return cred;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBoundTokenFile(email: string): { ok: boolean; error?: string } {
+  const cred = findAccountCredential(email);
+  if (!cred) {
+    return { ok: false, error: `account ${email} not found in agy_accounts.json` };
+  }
+  try {
+    fs.mkdirSync(path.dirname(TOKEN_PATH), { recursive: true });
+    const tmp = `${TOKEN_PATH}.tmp.${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(cred), { mode: 0o600 });
+    fs.chmodSync(tmp, 0o600);
+    fs.renameSync(tmp, TOKEN_PATH);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * Prepares launch-only env for a bound Antigravity session.
+ *
+ * Writes the bound account's OAuth credential to the SSH token file and returns
+ * SSH_ENV so agy acp authenticates via the token file instead of GNOME keyring,
+ * keeping bound sessions completely isolated from global keyring switches and
+ * preventing their 55-minute token refreshes from overwriting GNOME keyring.
+ */
+export async function prepareBoundSessionOpen(
+  agentId: string,
+): Promise<Record<string, string> | null> {
+  const boundEmail = getSessionBinding(agentId);
+  if (!boundEmail) return null;
+
+  let releaseSlot!: () => void;
+  const previous = tokenSlotTail;
+  tokenSlotTail = new Promise<void>((resolve) => {
+    releaseSlot = resolve;
+  });
+  await previous;
+
+  const written = await withAgLock(async () => writeBoundTokenFile(boundEmail));
+  if (!written.ok) {
+    logAuto(`bound open skipped (${agentId.slice(0, 8)} -> ${boundEmail}): ${written.error}`);
+    releaseSlot();
+    return null;
+  }
+
+  const beforePids = new Set(liveAgyPids());
+  const logDir = path.join(os.homedir(), ".gemini", "antigravity-cli", "log");
+  let done = false;
+  let poll: ReturnType<typeof setInterval> | null = null;
+  let deadline: ReturnType<typeof setTimeout> | null = null;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (poll) clearInterval(poll);
+    if (deadline) clearTimeout(deadline);
+    activeTokenReleases.delete(finish);
+    releaseSlot();
+  };
+  activeTokenReleases.add(finish);
+
+  poll = setInterval(() => {
+    try {
+      for (const pid of liveAgyPids()) {
+        if (beforePids.has(pid)) continue;
+        const info = pidInfo(pid, logDir);
+        if (info?.email === boundEmail) {
+          finish();
+          return;
+        }
+      }
+    } catch {
+      // ignore transient proc/log errors while agy acp boots
+    }
+  }, BOUND_OPEN_POLL_MS);
+  poll.unref();
+
+  deadline = setTimeout(finish, BOUND_OPEN_TIMEOUT_MS);
+  deadline.unref();
+
+  logAuto(`bound session open: ${agentId.slice(0, 8)} -> ${boundEmail}`);
+  return { ...SSH_ENV };
 }
 
 async function helperUnlocked<T>(args: string[], timeout: number): Promise<T> {
@@ -192,12 +354,19 @@ type SessionRow = {
   cwd: string;
   last: number | null;
   account: string | null;
+  boundAccount: string | null;
   quotaError: boolean;
 };
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
-type PidInfo = { pid: string; email: string | null; uuids: Set<string>; mtime: number };
+type PidInfo = {
+  pid: string;
+  email: string | null;
+  uuids: Set<string>;
+  mtime: number;
+  size: number;
+};
 const pidInfoCache = new Map<string, PidInfo>();
 
 const CC_SWITCH_LOG = path.join(os.homedir(), ".cc-switch", "logs", "cc-switch.log");
@@ -357,9 +526,10 @@ function readHead(file: string, bytes: number): string {
   }
 }
 
-function newestLog(pid: string, logDir: string): { file: string; mtime: number } | null {
+function newestLog(pid: string, logDir: string): { file: string; mtime: number; size: number } | null {
   let newest: string | null = null;
   let newestTime = 0;
+  let newestSize = 0;
   try {
     for (const name of fs.readdirSync(logDir)) {
       if (!name.startsWith("acp-server-") || !name.endsWith(`-${pid}.log`)) continue;
@@ -368,12 +538,13 @@ function newestLog(pid: string, logDir: string): { file: string; mtime: number }
       if (stat.mtimeMs > newestTime) {
         newest = full;
         newestTime = stat.mtimeMs;
+        newestSize = stat.size;
       }
     }
   } catch {
     return null;
   }
-  return newest ? { file: newest, mtime: newestTime } : null;
+  return newest ? { file: newest, mtime: newestTime, size: newestSize } : null;
 }
 
 function readTail(file: string, bytes: number): string {
@@ -395,10 +566,17 @@ function pidInfo(pid: string, logDir: string): PidInfo | null {
   if (!found) return null;
   const newest = found.file;
   const newestTime = found.mtime;
+  const newestSize = found.size;
   const cached = pidInfoCache.get(pid);
-  // The account is fixed for the process lifetime; re-read only until the
-  // session uuid has been observed (it can appear after the startup lines).
-  if (cached && (cached.uuids.size > 0 || cached.mtime === newestTime)) return cached;
+  // The account is fixed for the process lifetime; re-read until both email
+  // and session uuid have been observed (startup lines flush asynchronously).
+  if (
+    cached &&
+    ((cached.email !== null && cached.uuids.size > 0) ||
+      (cached.mtime === newestTime && cached.size === newestSize))
+  ) {
+    return cached;
+  }
   const head = readHead(newest, 512 * 1024);
   const email = /applyAuthResult: email=([^,\s]+)/.exec(head)?.[1] ?? null;
   const info: PidInfo = {
@@ -406,12 +584,22 @@ function pidInfo(pid: string, logDir: string): PidInfo | null {
     email,
     uuids: new Set(head.match(UUID_RE) ?? []),
     mtime: newestTime,
+    size: newestSize,
   };
   pidInfoCache.set(pid, info);
   return info;
 }
 
-type SessionSignal = { email: string | null; quotaError: boolean };
+type SessionSignal = { email: string | null; quotaError: boolean; isolated: boolean };
+
+function pidIsIsolated(pid: string): boolean {
+  try {
+    const env = fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+    return env.some((entry) => entry.startsWith("SSH_CONNECTION="));
+  } catch {
+    return false;
+  }
+}
 
 const QUOTA_ERROR_RE = /(Individual quota reached|RESOURCE_EXHAUSTED|HTTP 429)/i;
 
@@ -432,14 +620,22 @@ function sessionSignals(): Map<string, SessionSignal> {
     .map((pid) => {
       const info = pidInfo(pid, logDir);
       if (!info) return null;
-      return { ...info, quotaError: pidQuotaError(pid, logDir) };
+      return {
+        ...info,
+        quotaError: pidQuotaError(pid, logDir),
+        isolated: pidIsIsolated(pid),
+      };
     })
-    .filter((info): info is (PidInfo & { quotaError: boolean }) => info !== null)
+    .filter((info): info is PidInfo & { quotaError: boolean; isolated: boolean } => info !== null)
     .sort((a, b) => a.mtime - b.mtime);
   const map = new Map<string, SessionSignal>();
   for (const info of infos) {
     for (const uuid of info.uuids) {
-      map.set(uuid, { email: info.email, quotaError: info.quotaError });
+      map.set(uuid, {
+        email: info.email,
+        quotaError: info.quotaError,
+        isolated: info.isolated,
+      });
     }
   }
   return map;
@@ -469,7 +665,9 @@ export function quotaErrorSignals(): Array<{ pid: string; signature: string; ema
   return signals;
 }
 
-export async function readSessions(includeClosed: boolean): Promise<SessionRow[]> {
+type InternalSessionRow = SessionRow & { isolated: boolean };
+
+async function readSessionsInternal(includeClosed: boolean): Promise<InternalSessionRow[]> {
   const binary = await paseo();
   const { stdout } = await execCommand(binary, ["ls", "--json"], { timeout: 30_000 });
   let raw: Array<Record<string, unknown>> = [];
@@ -481,8 +679,9 @@ export async function readSessions(includeClosed: boolean): Promise<SessionRow[]
   }
   const meta = localAgentMeta();
   const signalsByUuid = sessionSignals();
+  const bindings = readState().sessionBindings;
   const order: Record<string, number> = { running: 0, idle: 1, closed: 2 };
-  const rows: SessionRow[] = [];
+  const rows: InternalSessionRow[] = [];
   for (const agent of raw) {
     const provider = String(agent.provider || "");
     if (!provider.includes("antigravity")) continue;
@@ -503,7 +702,9 @@ export async function readSessions(includeClosed: boolean): Promise<SessionRow[]
       cwd: String(agent.cwd || ""),
       last: toMs(info.lastActivityAt ?? info.updatedAt),
       account: signal?.email ?? null,
+      boundAccount: bindings[id] ?? null,
       quotaError: signal?.quotaError ?? false,
+      isolated: signal?.isolated ?? false,
     });
   }
   rows.sort((a, b) => {
@@ -512,6 +713,11 @@ export async function readSessions(includeClosed: boolean): Promise<SessionRow[]
     return (b.last ?? 0) - (a.last ?? 0);
   });
   return rows;
+}
+
+export async function readSessions(includeClosed: boolean): Promise<SessionRow[]> {
+  const rows = await readSessionsInternal(includeClosed);
+  return rows.map(({ isolated: _isolated, ...row }) => row);
 }
 
 // --------------------------------------------------------------------------
@@ -598,4 +804,122 @@ export async function resumeAgents(ids: string[]) {
 
 export async function resumeSessions(input: RpcInput<typeof sessionsResumeRpc>) {
   return resumeAgents(input.ids);
+}
+
+export async function bindSession(input: RpcInput<typeof sessionsBindRpc>) {
+  const email = input.email ? input.email.trim() : null;
+  if (email !== null && !findAccountCredential(email)) {
+    return {
+      ok: false,
+      id: input.id,
+      boundAccount: getSessionBinding(input.id),
+      reloaded: false,
+      pendingReload: false,
+      error: `账号 ${email} 不在 CC Switch 配置中`,
+    };
+  }
+
+  setSessionBinding(input.id, email);
+  logAuto(
+    email
+      ? `session bound: ${input.id.slice(0, 8)} -> ${email}`
+      : `session unbound: ${input.id.slice(0, 8)}`,
+  );
+
+  if (input.reload === false) {
+    return {
+      ok: true,
+      id: input.id,
+      boundAccount: email,
+      reloaded: false,
+      pendingReload: false,
+      error: null,
+    };
+  }
+
+  let session: InternalSessionRow | undefined;
+  try {
+    const sessions = await readSessionsInternal(true);
+    session = sessions.find((row) => row.id === input.id);
+  } catch {
+    return {
+      ok: true,
+      id: input.id,
+      boundAccount: email,
+      reloaded: false,
+      pendingReload: false,
+      error: null,
+    };
+  }
+
+  if (!session || session.status === "closed" || session.account === null) {
+    return {
+      ok: true,
+      id: input.id,
+      boundAccount: email,
+      reloaded: false,
+      pendingReload: false,
+      error: null,
+    };
+  }
+
+  let globalTarget: string | null = readState().pinnedAccount;
+  if (email === null && !globalTarget) {
+    try {
+      const info = await helper<{ current: string | null }>(["current_email"], 15_000);
+      globalTarget = info.current;
+    } catch {
+      globalTarget = null;
+    }
+  }
+
+  const expectedAccount = email ?? globalTarget;
+  const accountMismatch =
+    expectedAccount !== null && session.account !== null && session.account !== expectedAccount;
+  const isolationMismatch =
+    email !== null ? !session.isolated : session.isolated;
+  const needsReload = accountMismatch || isolationMismatch;
+
+  if (!needsReload) {
+    return {
+      ok: true,
+      id: input.id,
+      boundAccount: email,
+      reloaded: false,
+      pendingReload: false,
+      error: null,
+    };
+  }
+
+  // Never interrupt an active non-errored running turn; drift cleanup will reload it once idle.
+  if (session.status === "running" && !session.quotaError) {
+    return {
+      ok: true,
+      id: input.id,
+      boundAccount: email,
+      reloaded: false,
+      pendingReload: accountMismatch,
+      error: null,
+    };
+  }
+
+  const outcome = await reloadSessions({ ids: [input.id], resume: false });
+  if (outcome.reloaded.includes(input.id)) {
+    return {
+      ok: true,
+      id: input.id,
+      boundAccount: email,
+      reloaded: true,
+      pendingReload: false,
+      error: null,
+    };
+  }
+  return {
+    ok: true,
+    id: input.id,
+    boundAccount: email,
+    reloaded: false,
+    pendingReload: true,
+    error: outcome.failed[0]?.error ?? "重载失败",
+  };
 }

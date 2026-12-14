@@ -23,7 +23,19 @@ export type AutoState = {
   pinnedAccount: string | null;
   lastGuardRestore: GuardRestore | null;
   lastCcSwitchLogMs: number | null;
+  sessionBindings: Record<string, string>;
 };
+
+function sanitizeBindings(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, string> = {};
+  for (const [id, email] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof id === "string" && id.trim() && typeof email === "string" && email.trim()) {
+      out[id] = email.trim();
+    }
+  }
+  return out;
+}
 
 export function logAuto(line: string) {
   try {
@@ -73,6 +85,7 @@ export function readState(): AutoState {
           : null,
       lastCcSwitchLogMs:
         typeof raw.lastCcSwitchLogMs === "number" ? raw.lastCcSwitchLogMs : null,
+      sessionBindings: sanitizeBindings(raw.sessionBindings),
     };
   } catch {
     return {
@@ -86,6 +99,7 @@ export function readState(): AutoState {
       pinnedAccount: null,
       lastGuardRestore: null,
       lastCcSwitchLogMs: null,
+      sessionBindings: {},
     };
   }
 }
@@ -119,6 +133,36 @@ export function setPinnedAccount(
   });
 }
 
+export function getSessionBinding(agentId: string): string | null {
+  return readState().sessionBindings[agentId] ?? null;
+}
+
+export function setSessionBinding(agentId: string, email: string | null): AutoState {
+  const cur = readState();
+  const nextBindings = { ...cur.sessionBindings };
+  const trimmed = typeof email === "string" ? email.trim() : "";
+  if (trimmed) {
+    nextBindings[agentId] = trimmed;
+  } else {
+    delete nextBindings[agentId];
+  }
+  return writeState({
+    sessionBindings: nextBindings,
+    updatedAt: Date.now(),
+  });
+}
+
+export function removeSessionBinding(agentId: string): AutoState {
+  const cur = readState();
+  if (!(agentId in cur.sessionBindings)) return cur;
+  const nextBindings = { ...cur.sessionBindings };
+  delete nextBindings[agentId];
+  return writeState({
+    sessionBindings: nextBindings,
+    updatedAt: Date.now(),
+  });
+}
+
 export function toStatus(state: AutoState) {
   return {
     enabled: state.enabled,
@@ -130,5 +174,6 @@ export function toStatus(state: AutoState) {
     lockEnabled: state.lockEnabled,
     pinnedAccount: state.pinnedAccount,
     lastGuardRestore: state.lastGuardRestore,
+    sessionBindings: state.sessionBindings,
   };
 }

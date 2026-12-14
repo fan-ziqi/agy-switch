@@ -2,7 +2,7 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   accountsListRpc,
@@ -12,6 +12,7 @@ import {
   autoSetRpc,
   autoStatusRpc,
   guardSetRpc,
+  sessionsBindRpc,
   sessionsListRpc,
   sessionsReloadRpc,
   sessionsResumeRpc,
@@ -244,13 +245,14 @@ function IconButton({
   );
 }
 
-export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
+export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const listAccounts = useRpc(accountsListRpc);
   const refreshAccounts = useRpc(accountsRefreshRpc);
   const switchAccount = useRpc(accountsSwitchRpc);
   const listSessions = useRpc(sessionsListRpc);
   const reloadSessions = useRpc(sessionsReloadRpc);
   const resumeSessions = useRpc(sessionsResumeRpc);
+  const bindSession = useRpc(sessionsBindRpc);
   const getAutoStatus = useRpc(autoStatusRpc);
   const setAutoEnabled = useRpc(autoSetRpc);
   const setAutoAccount = useRpc(autoSetAccountRpc);
@@ -261,6 +263,15 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
   const [showClosed, setShowClosed] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [resume, setResume] = useState(true);
+  const [bindingSessionId, setBindingSessionId] = useState<string | null>(
+    params.bindAgentId ?? null,
+  );
+
+  useEffect(() => {
+    if (params.bindAgentId) {
+      setBindingSessionId(params.bindAgentId);
+    }
+  }, [params.bindAgentId]);
 
   const accountsQuery = useQuery({
     queryKey: ["agy-switch", "accounts"],
@@ -317,7 +328,10 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
         try {
           const rows = await listSessions({ includeClosed: false });
           const staleRows = rows.sessions.filter(
-            (session) => session.account !== null && session.account !== result.current,
+            (session) =>
+              !session.boundAccount &&
+              session.account !== null &&
+              session.account !== result.current,
           );
           // Reload both quota-errored sessions and idle sessions on the old
           // account so idle agy acp processes cannot overwrite the keyring on
@@ -448,6 +462,49 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
     onError: (error) => toast.error(`重载失败：${String(error)}`),
   });
 
+  const bindMutation = useMutation({
+    mutationFn: (input: { id: string; email: string | null }) =>
+      bindSession({ id: input.id, email: input.email, reload: true }),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["agy-switch", "sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["agy-switch", "auto"] });
+      if (!result.ok) {
+        toast.error(`绑定失败：${result.error ?? "unknown"}`);
+        return;
+      }
+      setBindingSessionId(null);
+      if (result.error) {
+        toast.show(
+          result.boundAccount
+            ? `已固定到 ${result.boundAccount}，但重载失败：${result.error}`
+            : `已取消固定，但重载失败：${result.error}`,
+          { variant: "warning" },
+        );
+        return;
+      }
+      if (result.boundAccount) {
+        if (result.reloaded) {
+          toast.show(`已固定到 ${result.boundAccount} 并重载会话`, { variant: "success" });
+        } else if (result.pendingReload) {
+          toast.show(`已固定到 ${result.boundAccount}（会话运行中，空闲后将自动重载）`, {
+            variant: "success",
+          });
+        } else {
+          toast.show(`已固定到 ${result.boundAccount}`, { variant: "success" });
+        }
+      } else if (result.reloaded) {
+        toast.show("已取消固定并重载回全局账号", { variant: "success" });
+      } else if (result.pendingReload) {
+        toast.show("已取消固定（会话运行中，空闲后将自动切回全局账号）", {
+          variant: "success",
+        });
+      } else {
+        toast.show("已取消固定，恢复跟随全局账号", { variant: "success" });
+      }
+    },
+    onError: (error) => toast.error(`绑定失败：${String(error)}`),
+  });
+
   const styles = useMemo(
     () => ({
       screen: { flex: 1, backgroundColor: theme.colors.surface0 },
@@ -504,6 +561,18 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
       },
       staleBadgeText: {
         color: theme.colors.statusWarning,
+        fontSize: 9,
+        fontWeight: "700" as const,
+      },
+      boundBadge: {
+        borderColor: theme.colors.accent,
+        borderWidth: 1,
+        borderRadius: 999,
+        paddingHorizontal: 6,
+        paddingVertical: 1,
+      },
+      boundBadgeText: {
+        color: theme.colors.accent,
         fontSize: 9,
         fontWeight: "700" as const,
       },
@@ -577,9 +646,66 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
         borderWidth: 1,
         borderRadius: 10,
         padding: layout.compact ? 10 : 12,
+        gap: 8,
+      },
+      sessionRow: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
         gap: 10,
+      },
+      sessionSelectArea: {
+        flex: 1,
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 10,
+      },
+      bindBtn: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 4,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        borderRadius: 999,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+      },
+      bindBtnActive: {
+        borderColor: theme.colors.accent,
+      },
+      bindBtnText: {
+        color: theme.colors.foregroundMuted,
+        fontSize: 11,
+        fontWeight: "600" as const,
+      },
+      bindBtnTextActive: {
+        color: theme.colors.accent,
+      },
+      bindPicker: {
+        borderTopWidth: 1,
+        borderTopColor: theme.colors.border,
+        paddingTop: 8,
+        gap: 6,
+      },
+      bindOption: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        justifyContent: "space-between" as const,
+        gap: 8,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        backgroundColor: theme.colors.surface0,
+      },
+      bindOptionActive: {
+        borderColor: theme.colors.accent,
+        backgroundColor: theme.colors.surface2,
+      },
+      bindOptionTitle: {
+        color: theme.colors.foreground,
+        fontSize: 12,
+        fontWeight: "600" as const,
       },
       sessionPicked: { borderColor: theme.colors.accent, backgroundColor: theme.colors.surface2 },
       check: {
@@ -643,6 +769,26 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
   });
   const sessions = sessionsQuery.data?.sessions ?? [];
   const externalProcesses = sessionsQuery.data?.externalProcesses ?? [];
+  const sessionBindings = autoQuery.data?.sessionBindings ?? {};
+  const boundCountByEmail = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const email of Object.values(sessionBindings)) {
+      counts.set(email, (counts.get(email) ?? 0) + 1);
+    }
+    return counts;
+  }, [sessionBindings]);
+
+  useEffect(() => {
+    if (
+      params.bindAgentId &&
+      !showClosed &&
+      sessionsQuery.data &&
+      !sessionsQuery.data.sessions.some((session) => session.id === params.bindAgentId)
+    ) {
+      setShowClosed(true);
+    }
+  }, [params.bindAgentId, showClosed, sessionsQuery.data]);
+
   const lockEnabled = autoQuery.data?.lockEnabled !== false;
   const pinnedAccount = autoQuery.data?.pinnedAccount ?? null;
   const lastGuardRestore = autoQuery.data?.lastGuardRestore ?? null;
@@ -651,7 +797,10 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
     (proc) => proc.email !== null && targetAccount !== null && proc.email !== targetAccount,
   );
   const busy =
-    refreshMutation.isPending || switchMutation.isPending || reloadMutation.isPending;
+    refreshMutation.isPending ||
+    switchMutation.isPending ||
+    reloadMutation.isPending ||
+    bindMutation.isPending;
 
   const toggleSelected = (id: string) => {
     setSelected((prev) => {
@@ -777,6 +926,7 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
             ordered.map((account) => {
               const isCurrent = account.email === current;
               const autoAllowed = !disabledAccounts.includes(account.email);
+              const boundCount = boundCountByEmail.get(account.email) ?? 0;
               return (
                 <View key={account.email} style={styles.card}>
                   <View style={styles.cardHeader}>
@@ -784,13 +934,18 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
                       <Text style={styles.avatarText}>{initialOf(account.email)}</Text>
                     </View>
                     <View style={{ flex: 1, gap: 1 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
                         <Text style={styles.email} numberOfLines={1}>
                           {account.email}
                         </Text>
                         {isCurrent ? (
                           <View style={styles.usingBadge}>
                             <Text style={styles.usingText}>agy 在用</Text>
+                          </View>
+                        ) : null}
+                        {boundCount > 0 ? (
+                          <View style={styles.boundBadge}>
+                            <Text style={styles.boundBadgeText}>固定 {boundCount} 会话</Text>
                           </View>
                         ) : null}
                       </View>
@@ -928,55 +1083,219 @@ export function AgySwitchScreen({ theme, layout }: PluginScreenProps) {
           ) : (
             sessions.map((session) => {
               const picked = selected.has(session.id);
+              const pickerOpen = bindingSessionId === session.id;
+              const bound = session.boundAccount;
+              const boundPending = Boolean(bound && session.account && session.account !== bound);
+              const unboundStale = Boolean(
+                !bound && session.account && targetAccount && session.account !== targetAccount,
+              );
+              const accountLine = bound
+                ? session.account === bound
+                  ? `固定账号 ${bound}`
+                  : session.account
+                    ? `固定 ${bound} · 当前 ${session.account}`
+                    : `固定 ${bound} · ${session.status === "running" ? "未知" : "未加载"}`
+                : `账号 ${session.account ?? (session.status === "running" ? "未知" : "未加载")}`;
               return (
-                <Pressable
+                <View
                   key={session.id}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: picked }}
-                  accessibilityLabel={`选择会话 ${session.short}`}
-                  onPress={() => toggleSelected(session.id)}
-                  style={({ pressed }) => [
-                    styles.session,
-                    picked ? styles.sessionPicked : null,
-                    pressed ? { opacity: 0.85 } : null,
-                  ]}
+                  style={[styles.session, picked ? styles.sessionPicked : null]}
                 >
-                  <View style={[styles.check, picked ? styles.checkOn : null]}>
-                    {picked ? (
-                      <Icon name="Check" size={11} color={theme.colors.accentForeground} />
-                    ) : null}
-                  </View>
-                  <View style={{ flex: 1, gap: 1 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Text style={styles.sessionId}>{session.short}</Text>
-                      <View style={[styles.statusPill, { borderColor: statusTone(session.status) }]}>
-                        <Text style={[styles.statusText, { color: statusTone(session.status) }]}>
-                          {session.status.toUpperCase()}
+                  <View style={styles.sessionRow}>
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: picked }}
+                      accessibilityLabel={`选择会话 ${session.short}`}
+                      onPress={() => toggleSelected(session.id)}
+                      style={({ pressed }) => [
+                        styles.sessionSelectArea,
+                        pressed ? { opacity: 0.85 } : null,
+                      ]}
+                    >
+                      <View style={[styles.check, picked ? styles.checkOn : null]}>
+                        {picked ? (
+                          <Icon name="Check" size={11} color={theme.colors.accentForeground} />
+                        ) : null}
+                      </View>
+                      <View style={{ flex: 1, gap: 1 }}>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 6,
+                          }}
+                        >
+                          <Text style={styles.sessionId}>{session.short}</Text>
+                          <View
+                            style={[styles.statusPill, { borderColor: statusTone(session.status) }]}
+                          >
+                            <Text style={[styles.statusText, { color: statusTone(session.status) }]}>
+                              {session.status.toUpperCase()}
+                            </Text>
+                          </View>
+                          <Text style={styles.faint} numberOfLines={1}>
+                            {baseName(session.cwd)} · {fmtAgo(session.last)}
+                          </Text>
+                          {bound ? (
+                            <View style={styles.boundBadge}>
+                              <Text style={styles.boundBadgeText}>已固定</Text>
+                            </View>
+                          ) : null}
+                          {boundPending ? (
+                            <View style={styles.staleBadge}>
+                              <Text style={styles.staleBadgeText}>待切换</Text>
+                            </View>
+                          ) : null}
+                          {unboundStale ? (
+                            <View style={styles.staleBadge}>
+                              <Text style={styles.staleBadgeText}>旧账号</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <Text style={styles.sessionTitle} numberOfLines={1}>
+                          {session.title || "(untitled)"}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.faint,
+                            {
+                              color:
+                                bound || session.account
+                                  ? theme.colors.accent
+                                  : theme.colors.foregroundMuted,
+                            },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {accountLine}
                         </Text>
                       </View>
-                      <Text style={styles.faint} numberOfLines={1}>
-                        {baseName(session.cwd)} · {fmtAgo(session.last)}
-                      </Text>
-                      {session.account && targetAccount && session.account !== targetAccount ? (
-                        <View style={styles.staleBadge}>
-                          <Text style={styles.staleBadgeText}>旧账号</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text style={styles.sessionTitle} numberOfLines={1}>
-                      {session.title || "(untitled)"}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.faint,
-                        { color: session.account ? theme.colors.accent : theme.colors.foregroundMuted },
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`为会话 ${session.short} 设置固定账号`}
+                      disabled={bindMutation.isPending}
+                      onPress={() => setBindingSessionId(pickerOpen ? null : session.id)}
+                      style={({ pressed }) => [
+                        styles.bindBtn,
+                        bound || pickerOpen ? styles.bindBtnActive : null,
+                        { opacity: bindMutation.isPending ? 0.45 : pressed ? 0.7 : 1 },
                       ]}
-                      numberOfLines={1}
                     >
-                      账号 {session.account ?? (session.status === "running" ? "未知" : "未加载")}
-                    </Text>
+                      <Icon
+                        name="Pin"
+                        size={12}
+                        color={
+                          bound || pickerOpen
+                            ? theme.colors.accent
+                            : theme.colors.foregroundMuted
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.bindBtnText,
+                          bound || pickerOpen ? styles.bindBtnTextActive : null,
+                        ]}
+                      >
+                        {bound ? "改绑" : "固定"}
+                      </Text>
+                    </Pressable>
                   </View>
-                </Pressable>
+
+                  {pickerOpen ? (
+                    <View style={styles.bindPicker}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                        }}
+                      >
+                        <Text style={[styles.faint, { flex: 1 }]}>
+                          固定后该会话将独立使用指定账号，不受全局切号和自动切号影响
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="关闭账号选择"
+                          onPress={() => setBindingSessionId(null)}
+                        >
+                          <Text style={styles.faint}>收起</Text>
+                        </Pressable>
+                      </View>
+
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="跟随全局账号"
+                        disabled={bindMutation.isPending}
+                        onPress={() => {
+                          if (!bound) {
+                            setBindingSessionId(null);
+                            return;
+                          }
+                          bindMutation.mutate({ id: session.id, email: null });
+                        }}
+                        style={({ pressed }) => [
+                          styles.bindOption,
+                          !bound ? styles.bindOptionActive : null,
+                          { opacity: bindMutation.isPending ? 0.5 : pressed ? 0.75 : 1 },
+                        ]}
+                      >
+                        <View style={{ flex: 1, gap: 1 }}>
+                          <Text style={styles.bindOptionTitle}>跟随全局账号（取消固定）</Text>
+                          <Text style={styles.faint} numberOfLines={1}>
+                            当前全局：{targetAccount ?? "未知"}
+                          </Text>
+                        </View>
+                        {!bound ? (
+                          <Icon name="Check" size={14} color={theme.colors.accent} />
+                        ) : null}
+                      </Pressable>
+
+                      {ordered.map((account) => {
+                        const active = bound === account.email;
+                        const fiveLabel = account.fiveDisabled ? "不可用" : fmtPct(account.five);
+                        const weeklyLabel = account.weeklyDisabled
+                          ? "不可用"
+                          : fmtPct(account.weekly);
+                        return (
+                          <Pressable
+                            key={account.email}
+                            accessibilityRole="button"
+                            accessibilityLabel={`固定会话到 ${account.email}`}
+                            disabled={bindMutation.isPending}
+                            onPress={() => {
+                              if (active) {
+                                setBindingSessionId(null);
+                                return;
+                              }
+                              bindMutation.mutate({ id: session.id, email: account.email });
+                            }}
+                            style={({ pressed }) => [
+                              styles.bindOption,
+                              active ? styles.bindOptionActive : null,
+                              { opacity: bindMutation.isPending ? 0.5 : pressed ? 0.75 : 1 },
+                            ]}
+                          >
+                            <View style={{ flex: 1, gap: 1 }}>
+                              <Text style={styles.bindOptionTitle} numberOfLines={1}>
+                                {account.email}
+                              </Text>
+                              <Text style={styles.faint} numberOfLines={1}>
+                                Gemini 5h {fiveLabel} · 周 {weeklyLabel}
+                                {account.email === current ? " · 当前全局" : ""}
+                              </Text>
+                            </View>
+                            {active ? (
+                              <Icon name="Check" size={14} color={theme.colors.accent} />
+                            ) : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </View>
               );
             })
           )}

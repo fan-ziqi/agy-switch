@@ -10,6 +10,8 @@ Switching writes the selected credential to the GNOME keyring entry that agy use
 
 An optional automatic mode checks the signed-in account every minute. When the 5-hour window is at or below 1%, or the weekly window at or below 5%, it probes eligible accounts, switches to the best one, reloads only sessions that stopped on a quota error, and resumes them. Each account can be excluded from automatic selection.
 
+Individual sessions can also be pinned to a fixed account. Pinned sessions launch through agy's SSH token-file mode using that account's credential, so they stay isolated from GNOME keyring switches, auto-switch, and drift cleanup, and their token refreshes never overwrite the global keyring login.
+
 ## How quota checks work
 
 agy reads its sign-in from the OS keyring normally. When SSH environment variables are present it reads a token file instead, so the plugin queries a non-current account by writing that account's token to `~/.gemini/antigravity-cli/antigravity-oauth-token`, running `agy --print "/usage"`, then restoring the file. The real login is not changed. The signed-in account is always queried through the keyring.

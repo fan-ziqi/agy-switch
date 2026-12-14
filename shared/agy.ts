@@ -34,6 +34,7 @@ const SessionSchema = z.object({
   cwd: z.string(),
   last: z.number().nullable(),
   account: z.string().nullable(),
+  boundAccount: z.string().nullable(),
   quotaError: z.boolean(),
 });
 
@@ -110,6 +111,7 @@ const AutoStatus = z.object({
       at: z.number(),
     })
     .nullable(),
+  sessionBindings: z.record(z.string(), z.string()),
 });
 
 export const guardSetRpc = defineRpc({
@@ -145,5 +147,22 @@ export const sessionsResumeRpc = defineRpc({
   output: z.object({
     resumed: z.array(z.string()),
     failed: z.array(z.object({ id: z.string(), error: z.string() })),
+  }),
+});
+
+export const sessionsBindRpc = defineRpc({
+  name: "agy.sessions.bind",
+  input: z.object({
+    id: z.string(),
+    email: z.string().nullable(),
+    reload: z.boolean().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    id: z.string(),
+    boundAccount: z.string().nullable(),
+    reloaded: z.boolean(),
+    pendingReload: z.boolean(),
+    error: z.string().nullable(),
   }),
 });
