@@ -31,8 +31,9 @@ import {
   startAutoSwitch,
 } from "./server/auto";
 import { onAfterAgentArchive, onBeforeAgentOpen } from "./server/hooks";
-import { startHourlyRefresh } from "./server/refresh";
+import { startScheduledRefresh } from "./server/refresh";
 import { getSessionBinding, logAuto, removeSessionBinding } from "./server/state";
+import { DEFAULT_REFRESH_MINUTES, agySettings } from "./shared/settings";
 
 export default function contribute(server: PluginServerContext) {
   server.handle(accountsListRpc, listAccounts);
@@ -46,6 +47,8 @@ export default function contribute(server: PluginServerContext) {
   server.handle(autoSetRpc, setAutoEnabled);
   server.handle(autoSetAccountRpc, setAutoAccount);
   server.handle(guardSetRpc, setGuard);
+
+  const settings = server.registerSettings(agySettings);
 
   const stopOpenHook = onBeforeAgentOpen(server, async (request) => {
     if (request.provider !== "antigravity") return;
@@ -68,12 +71,27 @@ export default function contribute(server: PluginServerContext) {
   });
 
   const stopAuto = startAutoSwitch();
-  const stopRefresh = startHourlyRefresh();
+  let refreshIntervalMinutes = DEFAULT_REFRESH_MINUTES;
+  const refresh = startScheduledRefresh(() => refreshIntervalMinutes * 60_000);
+  type SettingsState = Awaited<ReturnType<typeof settings.read>>;
+  const applySettings = (state: SettingsState) => {
+    if (state.status !== "ready") return;
+    const next = Math.min(1440, Math.max(5, Math.round(state.values.refreshIntervalMinutes)));
+    if (next === refreshIntervalMinutes) return;
+    refreshIntervalMinutes = next;
+    refresh.reschedule();
+    logAuto(`refresh interval changed to ${next} minutes`);
+  };
+  const stopSettings = settings.subscribe(applySettings);
+  void settings.read().then(applySettings).catch((error) => {
+    logAuto(`settings read failed: ${String(error)}`);
+  });
   return () => {
     stopOpenHook();
     stopArchiveHook();
     stopBoundSessionWaiters();
     stopAuto();
-    stopRefresh();
+    stopSettings();
+    refresh.stop();
   };
 }

@@ -12,11 +12,15 @@ An optional automatic mode checks the signed-in account every minute. When the 5
 
 Individual sessions can also be pinned to a fixed account. Pinned sessions launch through agy's SSH token-file mode using that account's credential, so they stay isolated from GNOME keyring switches, auto-switch, and drift cleanup, and their token refreshes never overwrite the global keyring login.
 
+Each Antigravity session shows a pill above its composer with the account it uses and the remaining 5-hour and weekly quota. Hovering shows the full email; clicking opens the account panel.
+
+The quota refresh interval is configurable in Settings > Plugins > Antigravity. It defaults to 60 minutes.
+
 ## How quota checks work
 
 agy reads its sign-in from the OS keyring normally. When SSH environment variables are present it reads a token file instead, so the plugin queries a non-current account by writing that account's token to `~/.gemini/antigravity-cli/antigravity-oauth-token`, running `agy --print "/usage"`, then restoring the file. The real login is not changed. The signed-in account is always queried through the keyring.
 
-Quota data is cached locally and refreshed for every account once per hour.
+Quota data is cached locally and refreshed for every account at the configured interval (60 minutes by default).
 
 ## Setup
 

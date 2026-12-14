@@ -7,9 +7,10 @@ Paseo 插件：管理和切换本机 Antigravity（agy）账号。
 ## 功能
 
 - **账号面板**：按 cc-switch 风格列出所有 agy 账号，显示当前登录、添加时间、最后探测时间和四类额度。
-- **实时探测**：通过 agy 的 SSH token-file 模式查询任意账号额度，不切换当前登录；每小时自动刷新全部账号。
+- **实时探测**：通过 agy 的 SSH token-file 模式查询任意账号额度，不切换当前登录；按设置的间隔自动刷新全部账号（默认 60 分钟）。
 - **手动切号**：写入 GNOME keyring 中的 agy 凭据并立即生效；切换后只重载“仍绑定旧账号且因额度报错停止”的会话。
 - **会话面板**：列出 antigravity 会话，显示状态、工作区、最后活动时间、当前使用的账号；支持多选重载和发送“继续”。
+- **会话额度胶囊**：每个 Antigravity 会话输入框上方显示一个胶囊，包含该会话使用的账号和 5h/周剩余额度；悬停可看完整邮箱，点击打开账号面板。
 - **会话固定账号**：支持为任意会话绑定固定的 agy 账号（也可在会话内通过 `Ctrl+K` 搜索 **为当前会话固定 Antigravity 账号**）。固定后的会话通过 agy 的 SSH token-file 模式独立认证，不受全局切号、自动切号和旧账号清理影响，且不会覆写全局 keyring；取消固定后恢复跟随全局账号。
 - **自动切号（可选开关）**：
   - 每分钟检查当前账号额度；低于 15% 时先实时探测，达到阈值（5h ≤1% 或周 ≤5%）立即切换。
@@ -19,7 +20,7 @@ Paseo 插件：管理和切换本机 Antigravity（agy）账号。
 
 ## 运行要求
 
-- Linux 桌面会话，agy 凭据保存在 GNOME keyring（`service=gemini, username=antigravity`）。
+- Linux 桌面会话，agy 凭据保存在 GNOME keyring（`service=gemini`，`username=antigravity` 或 agy 1.5 的 `username=antigravity-unified`）。
 - Paseo daemon/app `>= 0.14.0`（已在 0.19.x 验证）。
 - `python3` 且安装 `secretstorage`：`sudo apt install python3-secretstorage`。
 - 已安装 [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli)（`agy`）和 Paseo CLI。
