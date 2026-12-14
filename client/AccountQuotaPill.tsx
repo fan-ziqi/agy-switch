@@ -4,10 +4,10 @@ import type {
   PluginComposerPillPopoverProps,
 } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { ComposerPill, ScrollView } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
-import { Pressable, Text, View } from "react-native";
-import { accountsListRpc, sessionsListRpc } from "../shared/agy";
+import { ComposerPill, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { accountsListRpc, accountsRefreshRpc, sessionsListRpc } from "../shared/agy";
 
 const SESSIONS_KEY = ["agy-switch", "sessions", false] as const;
 const ACCOUNTS_KEY = ["agy-switch", "accounts"] as const;
@@ -196,6 +196,17 @@ export function AccountDetailPopover({
   openScreen,
 }: PluginComposerPillPopoverProps) {
   const { session, email, account, current } = usePillData(agentId);
+  const refreshAccount = useRpc(accountsRefreshRpc);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const refreshMutation = useMutation({
+    mutationFn: (target: string) => refreshAccount({ email: target }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(ACCOUNTS_KEY, data);
+      toast.show("额度已刷新", { variant: "success" });
+    },
+    onError: (error) => toast.error(`刷新失败：${String(error)}`),
+  });
 
   const navigate = (input: Parameters<NonNullable<typeof openScreen>>[0]) => {
     if (typeof openScreen === "function") openScreen(input);
@@ -225,24 +236,49 @@ export function AccountDetailPopover({
       style={{ maxHeight: 420 }}
       contentContainerStyle={{ padding: layout.compact ? 14 : 16, gap: 12 }}
     >
-      <View style={{ gap: 3 }}>
-        <Text
-          style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "700" }}
-          numberOfLines={2}
-        >
-          {email ?? "账号未知"}
-        </Text>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
-          {source}
-          {mismatch ? ` · 日志显示 ${session.account}` : ""}
-          {session.quotaError ? " · 检测到额度报错" : ""}
-          {account ? ` · ${fmtAgo(account.at)}` : ""}
-        </Text>
-        {!email && current ? (
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
-            当前全局登录：{current}
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text
+            style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "700" }}
+            numberOfLines={2}
+          >
+            {email ?? "账号未知"}
           </Text>
-        ) : null}
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+            {source}
+            {mismatch ? ` · 日志显示 ${session.account}` : ""}
+            {session.quotaError ? " · 检测到额度报错" : ""}
+            {account ? ` · ${fmtAgo(account.at)}` : ""}
+          </Text>
+          {!email && current ? (
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+              当前全局登录：{current}
+            </Text>
+          ) : null}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={email ? `刷新 ${email} 的额度` : "刷新额度"}
+          disabled={!email || refreshMutation.isPending}
+          onPress={() => {
+            if (email) refreshMutation.mutate(email);
+          }}
+          style={({ pressed }) => ({
+            width: 30,
+            height: 30,
+            borderRadius: 8,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: theme.colors.surface2,
+            opacity: !email ? 0.4 : refreshMutation.isPending ? 0.6 : pressed ? 0.7 : 1,
+          })}
+        >
+          {refreshMutation.isPending ? (
+            <ActivityIndicator size="small" color={theme.colors.foreground} />
+          ) : (
+            <Icon name="RotateCw" size={15} color={theme.colors.foreground} />
+          )}
+        </Pressable>
       </View>
 
       <View

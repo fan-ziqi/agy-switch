@@ -12,9 +12,9 @@ An optional automatic mode checks the signed-in account every minute. When the 5
 
 Individual sessions can also be pinned to a fixed account. Pinned sessions launch through agy's SSH token-file mode using that account's credential, so they stay isolated from GNOME keyring switches, auto-switch, and drift cleanup, and their token refreshes never overwrite the global keyring login.
 
-Each Antigravity session shows a pill above its composer with the account it uses and the remaining 5-hour and weekly quota. Clicking opens a detail popover with progress bars for all four quota windows, reset countdowns, and the last refresh time.
+Each Antigravity session shows a pill above its composer with the account it uses and the remaining 5-hour and weekly quota. Clicking opens a detail popover with progress bars for all four quota windows, reset countdowns, and the last refresh time; the button in its top-right corner refreshes that account.
 
-The quota refresh interval is configurable in Settings > Plugins > Antigravity. It defaults to 60 minutes.
+The quota refresh interval is configurable in Settings > Plugins > Antigravity Account Switch, from the gear button in the account panel header, or from the Command Center ("Antigravity 刷新间隔设置"). It defaults to 60 minutes.
 
 ## How quota checks work
 

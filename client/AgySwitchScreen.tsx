@@ -1,5 +1,5 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -17,6 +17,8 @@ import {
   sessionsReloadRpc,
   sessionsResumeRpc,
 } from "../shared/agy";
+import { agySettings } from "../shared/settings";
+import { openPluginSettings } from "./openers";
 
 function fmtPct(value: number | null): string {
   return value === null || value === undefined ? "?" : `${Math.round(value)}%`;
@@ -288,6 +290,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     queryFn: () => getAutoStatus({}),
     refetchInterval: 10000,
   });
+  const settings = useSettings(agySettings);
+  const refreshMinutes =
+    settings.status === "ready" ? settings.values.refreshIntervalMinutes : 60;
 
   const refreshMutation = useMutation({
     mutationFn: async (email: string | null) => {
@@ -838,18 +843,28 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               <Text style={styles.eyebrow}>ANTIGRAVITY</Text>
               <Text style={styles.title}>账号与额度</Text>
               <Text style={styles.faint}>
-                上次探测 {lastProbe ? `${fmtClock(lastProbe)} · ${fmtAgo(lastProbe)}` : "尚未探测"} · 每小时自动刷新
+                上次探测 {lastProbe ? `${fmtClock(lastProbe)} · ${fmtAgo(lastProbe)}` : "尚未探测"} · 每 {refreshMinutes} 分钟自动刷新
               </Text>
             </View>
-            <IconButton
-              icon="RotateCw"
-              label="刷新所有账号额度"
-              disabled={busy}
-              color={theme.colors.foreground}
-              background={theme.colors.surface2}
-              onPress={() => refreshMutation.mutate(null)}
-              size={38}
-            />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <IconButton
+                icon="Settings2"
+                label="刷新间隔设置"
+                color={theme.colors.foreground}
+                background={theme.colors.surface2}
+                onPress={() => openPluginSettings("settings")}
+                size={38}
+              />
+              <IconButton
+                icon="RotateCw"
+                label="刷新所有账号额度"
+                disabled={busy}
+                color={theme.colors.foreground}
+                background={theme.colors.surface2}
+                onPress={() => refreshMutation.mutate(null)}
+                size={38}
+              />
+            </View>
           </View>
 
           <View style={styles.autoBar}>

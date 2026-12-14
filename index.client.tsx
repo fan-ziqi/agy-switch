@@ -3,6 +3,7 @@ import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { AccountQuotaPill, setAccountScreenOpener } from "./client/AccountQuotaPill";
 import { AgySettingsScreen } from "./client/AgySettingsScreen";
 import { AgySwitchScreen } from "./client/AgySwitchScreen";
+import { setSettingsOpener } from "./client/openers";
 
 function AgySwitchItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
   return (
@@ -16,6 +17,7 @@ function AgySwitchItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
 
 export default function contribute(client: PluginClientContext) {
   setAccountScreenOpener(client.openScreen);
+  setSettingsOpener(client.openSettings);
   const stopScreen = client.addScreen({
     id: "main",
     title: "Antigravity 账号",
@@ -44,6 +46,15 @@ export default function contribute(client: PluginClientContext) {
       openScreen?.({ screenId: "main", params: { bindAgentId: agent.id } });
     },
   });
+  const stopSettingsCommand = client.addCommandCenterItem({
+    id: "agy-refresh-settings",
+    title: "Antigravity 刷新间隔设置",
+    icon: "Settings2",
+    context: "global",
+    onSelect({ openSettings }) {
+      openSettings("settings");
+    },
+  });
   const stopPill = client.addComposerPillItem({
     id: "account-quota",
     title: "Antigravity 账号与额度",
@@ -57,6 +68,7 @@ export default function contribute(client: PluginClientContext) {
   });
   return () => {
     stopSettings();
+    stopSettingsCommand();
     stopPill();
     stopBindCommand();
     stopOpenCommand();
