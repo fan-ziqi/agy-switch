@@ -8,7 +8,15 @@ import {
   reloadSessions,
   resumeAgents,
 } from "./agy";
-import { logAuto, normalizeEmail, readState, toStatus, writeState } from "./state";
+import { selectFailoverAccount } from "./loadbalance";
+import {
+  logAuto,
+  normalizeEmail,
+  readState,
+  setSessionBinding,
+  toStatus,
+  writeState,
+} from "./state";
 import {
   autoSetAccountRpc,
   autoSetRpc,
@@ -22,6 +30,8 @@ const GUARD_MS = 30_000;
 const SWITCH_COOLDOWN_MS = 10 * 60_000;
 const DRIFT_COOLDOWN_MS = 5 * 60_000;
 const CC_SWITCH_FOLLOW_WINDOW_MS = 5 * 60_000;
+const FAILOVER_COOLDOWN_MS = 2 * 60_000;
+const EXHAUSTED_ACCOUNT_COOLDOWN_MS = 10 * 60_000;
 
 type AutoResult = {
   switched: boolean;
@@ -40,6 +50,8 @@ type CurrentEmailResult = {
 
 const seenSignals = new Map<string, string>();
 const driftCooldowns = new Map<string, number>();
+const failoverCooldowns = new Map<string, number>();
+const exhaustedAccounts = new Map<string, number>();
 let ticking = false;
 let guarding = false;
 let autoSwitching = false;
@@ -74,6 +86,88 @@ async function handleDrift(globalTargetAccount: string | null): Promise<boolean>
   writeState({ lastCheck: now, lastEvent: event });
   logAuto(event);
   return true;
+}
+
+async function failoverLoadBalancedSessions(): Promise<boolean> {
+  const state = readState();
+  if (state.mode !== "loadbalance") return false;
+  const sessions = await readSessions(false);
+  const now = Date.now();
+  for (const [email, until] of Array.from(exhaustedAccounts)) {
+    if (until <= now) exhaustedAccounts.delete(email);
+  }
+
+  const assignments: Array<{
+    id: string;
+    from: string;
+    to: string;
+    model: string | null;
+  }> = [];
+  for (const session of sessions) {
+    if (session.status === "closed") continue;
+    if (!session.boundAccount || session.bindingSource !== "loadbalance") continue;
+    if (!session.quotaError) continue;
+    if ((failoverCooldowns.get(session.id) ?? 0) > now) continue;
+
+    const fromEmail = session.boundAccount;
+    const fromKey = fromEmail.toLowerCase();
+    exhaustedAccounts.set(fromKey, now + EXHAUSTED_ACCOUNT_COOLDOWN_MS);
+    const exclude = new Set<string>([fromKey]);
+    if (session.account) exclude.add(session.account.toLowerCase());
+    for (const [email, until] of exhaustedAccounts) {
+      if (until > now) exclude.add(email);
+    }
+
+    const selection = selectFailoverAccount(session.model, exclude);
+    if (!selection) {
+      failoverCooldowns.set(session.id, now + FAILOVER_COOLDOWN_MS);
+      logAuto(
+        `load balance failover: no eligible account for ${session.id.slice(0, 8)}` +
+          ` (from ${fromEmail}, model=${session.model ?? "unknown"})`,
+      );
+      continue;
+    }
+
+    setSessionBinding(session.id, selection.email, "loadbalance");
+    failoverCooldowns.set(session.id, now + FAILOVER_COOLDOWN_MS);
+    assignments.push({
+      id: session.id,
+      from: fromEmail,
+      to: selection.email,
+      model: session.model,
+    });
+    logAuto(
+      `load balance failover: ${session.id.slice(0, 8)} ${fromEmail} -> ${selection.email}` +
+        ` (model=${session.model ?? "unknown"}, headroom=${selection.headroom.toFixed(0)}%,` +
+        ` load=${selection.load.toFixed(2)})`,
+    );
+  }
+
+  if (assignments.length === 0) return false;
+  const outcome = await reloadSessions({
+    ids: assignments.map((item) => item.id),
+    resume: false,
+  });
+  const reloaded = new Set(outcome.reloaded);
+  for (const item of assignments) {
+    if (reloaded.has(item.id)) driftCooldowns.set(item.id, Date.now());
+  }
+  let resumed = 0;
+  if (outcome.reloaded.length > 0) {
+    const result = await resumeAgents(outcome.reloaded);
+    resumed = result.resumed.length;
+  }
+  logAuto(
+    `load balance failover complete: reloaded ${outcome.reloaded.length}/${assignments.length},` +
+      ` resumed ${resumed}`,
+  );
+  if (outcome.failed.length > 0) {
+    logAuto(
+      `load balance failover reload failed: ` +
+        outcome.failed.map((item) => `${item.id.slice(0, 8)}: ${item.error}`).join("; "),
+    );
+  }
+  return outcome.reloaded.length > 0;
 }
 
 export async function guardTick() {
@@ -187,6 +281,13 @@ async function tick() {
   ticking = true;
   const marked: string[] = [];
   try {
+    if (state.mode === "loadbalance") {
+      try {
+        await failoverLoadBalancedSessions();
+      } catch (error) {
+        logAuto(`load balance failover failed: ${String(error)}`);
+      }
+    }
     // Even when auto-switch is disabled, clean up stale idle/quota-error
     // sessions on old accounts (and bound sessions that haven't reloaded onto
     // their bound account yet).

@@ -18,6 +18,8 @@ Each Antigravity session shows a pill above its composer with the account it use
 
 The bottom reload bar appears only after selecting sessions. The follow-up message sent after a reload is editable and persisted (default "继续").
 
+Session status pills, bound/pending/stale badges, account distribution chips, and the summary tiles are clickable filters. Click again or use "Clear filter" to return to the full list.
+
 The quota refresh interval is set directly from the segmented control in the panel header. It defaults to 60 minutes.
 
 ## How quota checks work

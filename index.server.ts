@@ -42,6 +42,7 @@ import { startScheduledRefresh } from "./server/refresh";
 import {
   getSessionBinding,
   logAuto,
+  migrateBindingSources,
   readState,
   removeSessionBinding,
   writeState,
@@ -63,6 +64,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(guardSetRpc, setGuard);
 
   const settings = server.registerSettings(agySettings);
+  migrateBindingSources();
 
   const stopOpenHook = onBeforeAgentOpen(server, async (request) => {
     if (request.provider !== "antigravity") return;

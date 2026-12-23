@@ -31,10 +31,12 @@ const SessionSchema = z.object({
   short: z.string(),
   status: z.string(),
   title: z.string(),
+  model: z.string().nullable(),
   cwd: z.string(),
   last: z.number().nullable(),
   account: z.string().nullable(),
   boundAccount: z.string().nullable(),
+  bindingSource: z.enum(["manual", "loadbalance"]).nullable(),
   quotaError: z.boolean(),
 });
 

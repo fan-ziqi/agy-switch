@@ -171,24 +171,34 @@ function StatTile({
   value,
   color,
   theme,
+  active,
+  onPress,
 }: {
   label: string;
   value: number;
   color: string;
   theme: PluginScreenProps["theme"];
+  active?: boolean;
+  onPress?: () => void;
 }) {
   return (
-    <View
+    <Pressable
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityState={onPress ? { selected: active === true } : undefined}
+      accessibilityLabel={onPress ? `${label}：${value}` : undefined}
+      disabled={!onPress}
+      onPress={onPress}
       style={{
         flexGrow: 1,
         flexBasis: "18%",
         minWidth: 88,
         backgroundColor: theme.colors.surface1,
-        borderColor: theme.colors.border,
+        borderColor: active ? theme.colors.accent : theme.colors.border,
         borderWidth: 1,
         borderRadius: 12,
         padding: 10,
         gap: 2,
+        opacity: onPress ? 1 : undefined,
       }}
     >
       <Text
@@ -202,7 +212,7 @@ function StatTile({
         {value}
       </Text>
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>{label}</Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -310,6 +320,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const toast = useToast();
 
   const [showClosed, setShowClosed] = useState(false);
+  const [sessionFilter, setSessionFilter] = useState("all");
   const [showControlInfo, setShowControlInfo] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [resume, setResume] = useState(true);
@@ -740,6 +751,12 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         fontSize: 9,
         fontWeight: "700" as const,
       },
+      badgeActive: {
+        backgroundColor: theme.colors.accent,
+      },
+      badgeActiveText: {
+        color: theme.colors.accentForeground,
+      },
       card: {
         backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.border,
@@ -804,11 +821,18 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         alignItems: "center" as const,
         gap: 5,
         backgroundColor: theme.colors.surface2,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
         borderRadius: 999,
         paddingHorizontal: 9,
         paddingVertical: 4,
       },
+      statChipActive: {
+        backgroundColor: theme.colors.accent,
+        borderColor: theme.colors.accent,
+      },
       statChipText: { color: theme.colors.foregroundMuted, fontSize: 10 },
+      statChipTextActive: { color: theme.colors.accentForeground },
       quotaGrid: {
         flexDirection: "row" as const,
         flexWrap: "wrap" as const,
@@ -1063,6 +1087,39 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const pinnedAccount = autoQuery.data?.pinnedAccount ?? null;
   const lastGuardRestore = autoQuery.data?.lastGuardRestore ?? null;
   const targetAccount = pinnedAccount ?? current;
+  const isBoundPending = (session: (typeof sessions)[number]) =>
+    Boolean(session.boundAccount && session.account && session.account !== session.boundAccount);
+  const isUnboundStale = (session: (typeof sessions)[number]) =>
+    Boolean(
+      !session.boundAccount &&
+        session.account &&
+        targetAccount &&
+        session.account !== targetAccount,
+    );
+  const filteredSessions = sessions.filter((session) => {
+    if (sessionFilter === "all") return true;
+    if (sessionFilter === "bound") return Boolean(session.boundAccount);
+    if (sessionFilter === "bound:loadbalance") {
+      return Boolean(session.boundAccount) && session.bindingSource === "loadbalance";
+    }
+    if (sessionFilter === "bound:manual") {
+      return Boolean(session.boundAccount) && session.bindingSource !== "loadbalance";
+    }
+    if (sessionFilter === "quotaError") return session.quotaError;
+    if (sessionFilter === "pending") return isBoundPending(session);
+    if (sessionFilter === "stale") return isUnboundStale(session);
+    if (sessionFilter.startsWith("status:")) {
+      return session.status === sessionFilter.slice("status:".length);
+    }
+    if (sessionFilter.startsWith("account:")) {
+      return (
+        (session.boundAccount ?? session.account ?? "未识别") ===
+        sessionFilter.slice("account:".length)
+      );
+    }
+    return true;
+  });
+  const sessionFilterActive = sessionFilter !== "all";
   const conflictingExternals = externalProcesses.filter(
     (proc) => proc.email !== null && targetAccount !== null && proc.email !== targetAccount,
   );
@@ -1080,6 +1137,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       else next.add(id);
       return next;
     });
+  };
+  const toggleSessionFilter = (value: string) => {
+    setSessionFilter((current) => (current === value ? "all" : value));
   };
 
   const statusTone = (status: string) =>
@@ -1365,7 +1425,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                           ) : null}
                           {boundCount > 0 ? (
                             <View style={styles.boundBadge}>
-                              <Text style={styles.boundBadgeText}>固定 {boundCount}</Text>
+                              <Text style={styles.boundBadgeText}>绑定 {boundCount}</Text>
                             </View>
                           ) : null}
                         </View>
@@ -1477,10 +1537,23 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 <View style={{ gap: 2 }}>
                   <Text style={styles.sectionTitle}>会话</Text>
                   <Text style={styles.faint} numberOfLines={1}>
-                    {sessions.length} 个会话 · 运行 {runningCount} · 空闲 {idleCount}
+                    {sessionFilterActive
+                      ? `${filteredSessions.length}/${sessions.length} 个会话`
+                      : `${sessions.length} 个会话`}
+                    {" · "}运行 {runningCount} · 空闲 {idleCount}
                   </Text>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  {sessionFilterActive ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="清除会话筛选"
+                      onPress={() => setSessionFilter("all")}
+                      style={[styles.pill, styles.pillActive]}
+                    >
+                      <Text style={[styles.pillText, styles.pillTextActive]}>清除筛选</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={showClosed ? "隐藏已关闭会话" : "显示已关闭会话"}
@@ -1509,57 +1582,92 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                   value={sessions.length}
                   color={theme.colors.foreground}
                   theme={theme}
+                  active={sessionFilter === "all"}
+                  onPress={() => setSessionFilter("all")}
                 />
                 <StatTile
                   label="运行中"
                   value={runningCount}
                   color={theme.colors.statusSuccess}
                   theme={theme}
+                  active={sessionFilter === "status:running"}
+                  onPress={() => toggleSessionFilter("status:running")}
                 />
                 <StatTile
                   label="空闲"
                   value={idleCount}
                   color={theme.colors.statusWarning}
                   theme={theme}
+                  active={sessionFilter === "status:idle"}
+                  onPress={() => toggleSessionFilter("status:idle")}
                 />
                 <StatTile
                   label="固定账号"
                   value={boundSessionCount}
                   color={theme.colors.accent}
                   theme={theme}
+                  active={sessionFilter === "bound"}
+                  onPress={() => toggleSessionFilter("bound")}
                 />
                 <StatTile
                   label="额度报错"
                   value={quotaErrorCount}
                   color={theme.colors.statusDanger}
                   theme={theme}
+                  active={sessionFilter === "quotaError"}
+                  onPress={() => toggleSessionFilter("quotaError")}
                 />
               </View>
 
               {sessionCountByAccount.length > 0 ? (
                 <View style={styles.statChips}>
-                  {sessionCountByAccount.map(([email, count]) => (
-                    <View key={email} style={styles.statChip}>
-                      <Text style={styles.statChipText} numberOfLines={1}>
-                        {email === "未识别" ? email : email.split("@")[0]} · {count}
-                      </Text>
-                    </View>
-                  ))}
+                  {sessionCountByAccount.map(([email, count]) => {
+                    const key = `account:${email}`;
+                    const active = sessionFilter === key;
+                    return (
+                      <Pressable
+                        key={email}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        accessibilityLabel={`筛选账号 ${email}`}
+                        onPress={() => toggleSessionFilter(key)}
+                        style={[styles.statChip, active ? styles.statChipActive : null]}
+                      >
+                        <Text
+                          style={[
+                            styles.statChipText,
+                            active ? styles.statChipTextActive : null,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {email === "未识别" ? email : email.split("@")[0]} · {count}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               ) : null}
 
           {sessions.length === 0 ? (
             <Text style={styles.empty}>没有会话</Text>
+          ) : filteredSessions.length === 0 ? (
+            <Text style={styles.empty}>没有符合筛选条件的会话</Text>
           ) : (
             <View style={styles.sessionGrid}>
-              {sessions.map((session) => {
+              {filteredSessions.map((session) => {
               const picked = selected.has(session.id);
               const pickerOpen = bindingSessionId === session.id;
               const bound = session.boundAccount;
-              const boundPending = Boolean(bound && session.account && session.account !== bound);
-              const unboundStale = Boolean(
-                !bound && session.account && targetAccount && session.account !== targetAccount,
-              );
+              const loadBalanceAssigned = session.bindingSource === "loadbalance";
+              const boundPending = isBoundPending(session);
+              const unboundStale = isUnboundStale(session);
+              const statusFilter = `status:${session.status}`;
+              const statusActive = sessionFilter === statusFilter;
+              const boundFilter = loadBalanceAssigned ? "bound:loadbalance" : "bound:manual";
+              const boundFilterActive =
+                sessionFilter === "bound" || sessionFilter === boundFilter;
+              const pendingFilterActive = sessionFilter === "pending";
+              const staleFilterActive = sessionFilter === "stale";
               const accountLine = bound
                 ? session.account === bound
                   ? `固定账号 ${bound}`
@@ -1601,30 +1709,111 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                           }}
                         >
                           <Text style={styles.sessionId}>{session.short}</Text>
-                          <View
-                            style={[styles.statusPill, { borderColor: statusTone(session.status) }]}
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: statusActive }}
+                            accessibilityLabel={`筛选状态 ${session.status}`}
+                            onPress={(event) => {
+                              event.stopPropagation();
+                              toggleSessionFilter(statusFilter);
+                            }}
+                            style={[
+                              styles.statusPill,
+                              { borderColor: statusTone(session.status) },
+                              statusActive ? styles.badgeActive : null,
+                            ]}
                           >
-                            <Text style={[styles.statusText, { color: statusTone(session.status) }]}>
+                            <Text
+                              style={[
+                                styles.statusText,
+                                {
+                                  color: statusActive
+                                    ? theme.colors.accentForeground
+                                    : statusTone(session.status),
+                                },
+                              ]}
+                            >
                               {session.status.toUpperCase()}
                             </Text>
-                          </View>
+                          </Pressable>
                           <Text style={styles.faint} numberOfLines={1}>
                             {baseName(session.cwd)} · {fmtAgo(session.last)}
                           </Text>
                           {bound ? (
-                            <View style={styles.boundBadge}>
-                              <Text style={styles.boundBadgeText}>已固定</Text>
-                            </View>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: boundFilterActive }}
+                              accessibilityLabel={
+                                loadBalanceAssigned
+                                  ? "筛选均衡分配会话"
+                                  : "筛选手动固定会话"
+                              }
+                              onPress={(event) => {
+                                event.stopPropagation();
+                                toggleSessionFilter(boundFilter);
+                              }}
+                              style={[
+                                styles.boundBadge,
+                                boundFilterActive ? styles.badgeActive : null,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.boundBadgeText,
+                                  boundFilterActive ? styles.badgeActiveText : null,
+                                ]}
+                              >
+                                {loadBalanceAssigned ? "均衡分配" : "已固定"}
+                              </Text>
+                            </Pressable>
                           ) : null}
                           {boundPending ? (
-                            <View style={styles.staleBadge}>
-                              <Text style={styles.staleBadgeText}>待切换</Text>
-                            </View>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: pendingFilterActive }}
+                              accessibilityLabel="筛选待切换会话"
+                              onPress={(event) => {
+                                event.stopPropagation();
+                                toggleSessionFilter("pending");
+                              }}
+                              style={[
+                                styles.staleBadge,
+                                pendingFilterActive ? styles.badgeActive : null,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.staleBadgeText,
+                                  pendingFilterActive ? styles.badgeActiveText : null,
+                                ]}
+                              >
+                                待切换
+                              </Text>
+                            </Pressable>
                           ) : null}
                           {unboundStale ? (
-                            <View style={styles.staleBadge}>
-                              <Text style={styles.staleBadgeText}>旧账号</Text>
-                            </View>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: staleFilterActive }}
+                              accessibilityLabel="筛选旧账号会话"
+                              onPress={(event) => {
+                                event.stopPropagation();
+                                toggleSessionFilter("stale");
+                              }}
+                              style={[
+                                styles.staleBadge,
+                                staleFilterActive ? styles.badgeActive : null,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.staleBadgeText,
+                                  staleFilterActive ? styles.badgeActiveText : null,
+                                ]}
+                              >
+                                旧账号
+                              </Text>
+                            </Pressable>
                           ) : null}
                         </View>
                         <Text style={styles.sessionTitle} numberOfLines={1}>

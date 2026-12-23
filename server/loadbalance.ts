@@ -6,6 +6,7 @@ import {
   selectBalancedAccount,
   type QuotaWindow,
   type SelectorAccount,
+  type AccountSelection,
 } from "./selector";
 import {
   getSessionBinding,
@@ -245,7 +246,7 @@ async function autoAssign(request: LoadBalanceOpenRequest): Promise<string | nul
       return null;
     }
 
-    setSessionBinding(request.agentId, selection.email);
+    setSessionBinding(request.agentId, selection.email, "loadbalance");
     const key = selection.email.toLowerCase();
     pendingByAccount.set(key, (pendingByAccount.get(key) ?? 0) + 1);
     const parentLabel = request.labels?.["paseo.parent-agent-id"] ? " subagent" : "";
@@ -256,6 +257,26 @@ async function autoAssign(request: LoadBalanceOpenRequest): Promise<string | nul
     );
     return selection.email;
   });
+}
+
+export function selectFailoverAccount(
+  model: string | null,
+  excludeEmails: Iterable<string>,
+): AccountSelection | null {
+  const state = readState();
+  if (state.mode !== "loadbalance") return null;
+  const disabled = new Set(state.disabledAccounts.map((email) => email.toLowerCase()));
+  const excluded = new Set(
+    Array.from(excludeEmails, (email) => email.trim().toLowerCase()).filter(Boolean),
+  );
+  const accounts = loadSelectorAccounts();
+  const allowed = new Set(
+    accounts
+      .map((account) => account.email.toLowerCase())
+      .filter((email) => !disabled.has(email) && !excluded.has(email)),
+  );
+  if (allowed.size === 0) return null;
+  return selectBalancedAccount(accounts, currentLoads(), model, allowed, Date.now());
 }
 
 function releasePending(email: string): void {

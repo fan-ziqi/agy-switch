@@ -13,6 +13,7 @@ export type GuardRestore = {
 };
 
 export type PluginMode = "manual" | "auto" | "loadbalance";
+export type BindingSource = "manual" | "loadbalance";
 
 export type AutoState = {
   mode: PluginMode;
@@ -29,6 +30,7 @@ export type AutoState = {
   lastGuardRestore: GuardRestore | null;
   lastCcSwitchLogMs: number | null;
   sessionBindings: Record<string, string>;
+  sessionBindingSources: Record<string, BindingSource>;
 };
 
 export function normalizeEmail(value: unknown): string | null {
@@ -62,6 +64,19 @@ function sanitizeBindings(value: unknown): Record<string, string> {
   return out;
 }
 
+function sanitizeBindingSources(
+  value: unknown,
+  bindings: Record<string, string>,
+): Record<string, BindingSource> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, BindingSource> = {};
+  for (const [id, source] of Object.entries(value as Record<string, unknown>)) {
+    if (!(id in bindings)) continue;
+    if (source === "manual" || source === "loadbalance") out[id] = source;
+  }
+  return out;
+}
+
 export function logAuto(line: string) {
   try {
     fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -86,6 +101,7 @@ export function readState(): AutoState {
         : mode === "manual"
           ? raw.lockEnabled === true
           : false;
+    const sessionBindings = sanitizeBindings(raw.sessionBindings);
     return {
       mode,
       guardEnabled,
@@ -123,7 +139,11 @@ export function readState(): AutoState {
           : null,
       lastCcSwitchLogMs:
         typeof raw.lastCcSwitchLogMs === "number" ? raw.lastCcSwitchLogMs : null,
-      sessionBindings: sanitizeBindings(raw.sessionBindings),
+      sessionBindings,
+      sessionBindingSources: sanitizeBindingSources(
+        raw.sessionBindingSources,
+        sessionBindings,
+      ),
     };
   } catch {
     return {
@@ -141,6 +161,7 @@ export function readState(): AutoState {
       lastGuardRestore: null,
       lastCcSwitchLogMs: null,
       sessionBindings: {},
+      sessionBindingSources: {},
     };
   }
 }
@@ -162,6 +183,13 @@ export function writeState(patch: Partial<AutoState>): AutoState {
   next.lockEnabled = next.mode === "auto" || (next.mode === "manual" && next.guardEnabled);
   if (patch.disabledAccounts !== undefined) {
     next.disabledAccounts = normalizeEmails(patch.disabledAccounts);
+  }
+  if (patch.sessionBindings !== undefined || patch.sessionBindingSources !== undefined) {
+    next.sessionBindings = sanitizeBindings(next.sessionBindings);
+    next.sessionBindingSources = sanitizeBindingSources(
+      next.sessionBindingSources,
+      next.sessionBindings,
+    );
   }
   try {
     fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -194,17 +222,25 @@ export function getSessionBinding(agentId: string): string | null {
   return readState().sessionBindings[agentId] ?? null;
 }
 
-export function setSessionBinding(agentId: string, email: string | null): AutoState {
+export function setSessionBinding(
+  agentId: string,
+  email: string | null,
+  source: BindingSource = "manual",
+): AutoState {
   const cur = readState();
   const nextBindings = { ...cur.sessionBindings };
+  const nextSources = { ...cur.sessionBindingSources };
   const trimmed = typeof email === "string" ? email.trim() : "";
   if (trimmed) {
     nextBindings[agentId] = trimmed;
+    nextSources[agentId] = source;
   } else {
     delete nextBindings[agentId];
+    delete nextSources[agentId];
   }
   return writeState({
     sessionBindings: nextBindings,
+    sessionBindingSources: nextSources,
     updatedAt: Date.now(),
   });
 }
@@ -213,11 +249,52 @@ export function removeSessionBinding(agentId: string): AutoState {
   const cur = readState();
   if (!(agentId in cur.sessionBindings)) return cur;
   const nextBindings = { ...cur.sessionBindings };
+  const nextSources = { ...cur.sessionBindingSources };
   delete nextBindings[agentId];
+  delete nextSources[agentId];
   return writeState({
     sessionBindings: nextBindings,
+    sessionBindingSources: nextSources,
     updatedAt: Date.now(),
   });
+}
+
+/**
+ * Fills in missing binding sources for bindings written before source tracking
+ * existed. The auto.log records whether a short agent id was bound manually or
+ * assigned by load balancing.
+ */
+export function migrateBindingSources(): AutoState {
+  const state = readState();
+  const missing = Object.keys(state.sessionBindings).filter(
+    (id) => !state.sessionBindingSources[id],
+  );
+  if (missing.length === 0) return state;
+  let logText = "";
+  try {
+    logText = fs.readFileSync(LOG_PATH, "utf8");
+  } catch {
+    // no log available; treat unknown bindings as manual
+  }
+  const autoShortIds = new Set(
+    Array.from(logText.matchAll(/load balance:[^\n]*?\b([0-9a-f]{8})\b/g)).map(
+      (match) => match[1],
+    ),
+  );
+  const manualShortIds = new Set(
+    Array.from(logText.matchAll(/session bound: ([0-9a-f]{8})/g)).map(
+      (match) => match[1],
+    ),
+  );
+  const nextSources = { ...state.sessionBindingSources };
+  for (const id of missing) {
+    const shortId = id.slice(0, 8);
+    nextSources[id] =
+      autoShortIds.has(shortId) && !manualShortIds.has(shortId)
+        ? "loadbalance"
+        : "manual";
+  }
+  return writeState({ sessionBindingSources: nextSources });
 }
 
 export function toStatus(state: AutoState) {

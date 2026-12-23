@@ -391,10 +391,12 @@ type SessionRow = {
   short: string;
   status: string;
   title: string;
+  model: string | null;
   cwd: string;
   last: number | null;
   account: string | null;
   boundAccount: string | null;
+  bindingSource: "manual" | "loadbalance" | null;
   quotaError: boolean;
 };
 
@@ -760,7 +762,9 @@ async function readSessionsInternal(includeClosed: boolean): Promise<InternalSes
   }
   const meta = localAgentMeta();
   const signalsByUuid = sessionSignals();
-  const bindings = readState().sessionBindings;
+  const state = readState();
+  const bindings = state.sessionBindings;
+  const bindingSources = state.sessionBindingSources;
   const order: Record<string, number> = { running: 0, idle: 1, closed: 2 };
   const rows: InternalSessionRow[] = [];
   for (const agent of raw) {
@@ -775,15 +779,18 @@ async function readSessionsInternal(includeClosed: boolean): Promise<InternalSes
     const sessionId = String(persistence.sessionId || "");
     const uuid = sessionId.match(UUID_RE)?.[0] || null;
     const signal = uuid ? signalsByUuid.get(uuid) : undefined;
+    const agentConfig = (info.config as Record<string, unknown> | undefined) || {};
     rows.push({
       id,
       short: id.slice(0, 8),
       status,
       title: String(agent.name || info.title || ""),
+      model: typeof agentConfig.model === "string" ? agentConfig.model : null,
       cwd: String(agent.cwd || ""),
       last: toMs(info.lastActivityAt ?? info.updatedAt),
       account: signal?.email ?? null,
       boundAccount: bindings[id] ?? null,
+      bindingSource: bindings[id] ? (bindingSources[id] ?? "manual") : null,
       quotaError: signal?.quotaError ?? false,
       isolated: signal?.isolated ?? false,
     });
