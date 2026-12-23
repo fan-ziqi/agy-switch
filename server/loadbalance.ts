@@ -9,6 +9,7 @@ import {
   type AccountSelection,
 } from "./selector";
 import {
+  getAccountTuning,
   getSessionBinding,
   logAuto,
   readState,
@@ -149,10 +150,13 @@ function loadSelectorAccounts(): SelectorAccount[] {
       if (typeof tier.name === "string") lastTiers.set(tier.name, tier);
     }
     const refreshToken = credential?.token?.refresh_token;
+    const tuning = getAccountTuning(readState(), email);
     out.push({
       email,
       requiresReauth: account.requires_reauth === true,
       hasRefreshToken: typeof refreshToken === "string" && refreshToken.length > 0,
+      multiplier: tuning.multiplier,
+      weeklyReserve: tuning.weeklyReserve,
       five: windowFrom(
         cached,
         "five",
@@ -252,7 +256,7 @@ async function autoAssign(request: LoadBalanceOpenRequest): Promise<string | nul
     const parentLabel = request.labels?.["paseo.parent-agent-id"] ? " subagent" : "";
     logAuto(
       `load balance:${parentLabel} ${request.agentId.slice(0, 8)} -> ${selection.email}` +
-        ` (model=${model ?? "unknown"}, headroom=${selection.headroom.toFixed(0)}%,` +
+        ` (model=${model ?? "unknown"}, mult=${selection.multiplier}x, headroom=${selection.headroom.toFixed(0)},` +
         ` load=${selection.load.toFixed(2)}, score=${selection.score.toFixed(1)})`,
     );
     return selection.email;

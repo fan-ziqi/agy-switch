@@ -1,5 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
+  accountTuningSetRpc,
   accountsListRpc,
   accountsRefreshRpc,
   accountsSwitchRpc,
@@ -21,6 +22,7 @@ import {
   refreshAccounts,
   reloadSessions,
   resumeSessions,
+  setAccountTuningConfig,
   setResumePrompt,
   stopBoundSessionWaiters,
   switchAccount,
@@ -53,6 +55,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(accountsListRpc, listAccounts);
   server.handle(accountsRefreshRpc, refreshAccounts);
   server.handle(accountsSwitchRpc, switchAccount);
+  server.handle(accountTuningSetRpc, setAccountTuningConfig);
   server.handle(sessionsListRpc, listSessions);
   server.handle(sessionsReloadRpc, reloadSessions);
   server.handle(sessionsResumeRpc, resumeSessions);

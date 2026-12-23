@@ -541,6 +541,142 @@ def autoswitch(excluded=None):
         return {"switched": True, "reason": None, "from": status["current"], "to": candidate, "five": result["five"], "weekly": result["weekly"], "error": None}
     return {"switched": False, "reason": result.get("error") or "switch failed", "from": status["current"], "to": None, "five": status["five"], "weekly": status["weekly"], "error": result.get("error")}
 
+def multiplier_from_plan_tier(tier):
+    if not tier:
+        return None
+    low = str(tier).lower()
+    match = re.search(r"([0-9]+(?:[.][0-9]+)?)\\s*x", low)
+    if match:
+        value = float(match.group(1))
+        return int(value) if value.is_integer() else value
+    if "ultra" in low:
+        return 20
+    if "pro" in low or "plus" in low:
+        return 1
+    return None
+
+def plan_probe(email):
+    import pty, select, tempfile
+    target = None
+    for acc in load_accounts().values():
+        if email_of(acc) == email:
+            target = acc
+            break
+    if target is None:
+        return {"ok": False, "tier": None, "multiplier": None, "error": "account not found"}
+    cred = target.get("credential")
+    if not cred:
+        return {"ok": False, "tier": None, "multiplier": None, "error": "credential missing"}
+    tmp = tempfile.mkdtemp(prefix="agy-plan-probe-")
+    home = os.path.join(tmp, "home")
+    agdir = os.path.join(home, ".gemini", "antigravity-cli")
+    payload_path = os.path.join(tmp, "payload.json")
+    master = None
+    slave = None
+    proc = None
+    try:
+        os.makedirs(agdir, exist_ok=True)
+        token_path = os.path.join(agdir, "antigravity-oauth-token")
+        with open(token_path, "w", encoding="utf-8") as fh:
+            json.dump(cred, fh)
+        os.chmod(token_path, 0o600)
+        with open(os.path.join(agdir, "settings.json"), "w", encoding="utf-8") as fh:
+            json.dump(
+                {"statusLine": {"type": "command", "command": "cat > " + payload_path}},
+                fh,
+            )
+        env = dict(os.environ)
+        env.update({
+            "HOME": home,
+            "ANTIGRAVITY_HOME": agdir,
+            "SSH_CONNECTION": "1.2.3.4 1234 5.6.7.8 22",
+            "SSH_CLIENT": "1.2.3.4 1234 22",
+            "SSH_TTY": "/dev/pts/0",
+            "TERM": "xterm-256color",
+        })
+        master, slave = pty.openpty()
+        proc = subprocess.Popen(
+            [AGY],
+            cwd="/tmp",
+            env=env,
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            close_fds=True,
+        )
+        os.close(slave)
+        slave = None
+        deadline = time.time() + 20.0
+        tier = None
+        while time.time() < deadline:
+            ready, _, _ = select.select([master], [], [], 0.2)
+            if ready:
+                try:
+                    os.read(master, 65536)
+                except OSError:
+                    break
+            if os.path.exists(payload_path):
+                try:
+                    with open(payload_path, "r", encoding="utf-8") as fh:
+                        payload = json.load(fh)
+                except Exception:
+                    payload = None
+                if isinstance(payload, dict) and payload.get("plan_tier"):
+                    tier = str(payload["plan_tier"])
+                    break
+            if proc.poll() is not None:
+                break
+        if not tier:
+            return {
+                "ok": False,
+                "tier": None,
+                "multiplier": None,
+                "error": "plan_tier not reported",
+            }
+        return {
+            "ok": True,
+            "tier": tier,
+            "multiplier": multiplier_from_plan_tier(tier),
+            "error": None,
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "tier": None,
+            "multiplier": None,
+            "error": str(exc)[:200],
+        }
+    finally:
+        try:
+            if master is not None:
+                try:
+                    os.write(master, b"\\x03")
+                except Exception:
+                    pass
+                time.sleep(0.1)
+        except Exception:
+            pass
+        try:
+            if proc is not None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=1)
+                except Exception:
+                    proc.kill()
+        except Exception:
+            pass
+        try:
+            if master is not None:
+                os.close(master)
+        except Exception:
+            pass
+        try:
+            if slave is not None:
+                os.close(slave)
+        except Exception:
+            pass
+        shutil.rmtree(tmp, ignore_errors=True)
+
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else "snapshot"
     if command == "snapshot":
@@ -563,6 +699,8 @@ def main():
         if len(sys.argv) > 2 and sys.argv[2]:
             excluded = [item for item in sys.argv[2].split(",") if item]
         result = autoswitch(excluded)
+    elif command == "plan_probe":
+        result = plan_probe(sys.argv[2] if len(sys.argv) > 2 else "")
     else:
         result = {"error": "unknown command"}
     print(json.dumps(result))

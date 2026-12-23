@@ -14,6 +14,17 @@ export type GuardRestore = {
 
 export type PluginMode = "manual" | "auto" | "loadbalance";
 export type BindingSource = "manual" | "loadbalance";
+export type MultiplierSource = "auto" | "manual";
+export type AccountTuning = {
+  multiplier: number;
+  weeklyReserve: number;
+  multiplierSource: MultiplierSource;
+};
+export type AccountPlan = {
+  tier: string;
+  multiplier: number | null;
+  at: number;
+};
 
 export type AutoState = {
   mode: PluginMode;
@@ -31,6 +42,8 @@ export type AutoState = {
   lastCcSwitchLogMs: number | null;
   sessionBindings: Record<string, string>;
   sessionBindingSources: Record<string, BindingSource>;
+  accountTuning: Record<string, AccountTuning>;
+  accountPlans: Record<string, AccountPlan>;
 };
 
 export function normalizeEmail(value: unknown): string | null {
@@ -73,6 +86,49 @@ function sanitizeBindingSources(
   for (const [id, source] of Object.entries(value as Record<string, unknown>)) {
     if (!(id in bindings)) continue;
     if (source === "manual" || source === "loadbalance") out[id] = source;
+  }
+  return out;
+}
+
+function sanitizeAccountTuning(value: unknown): Record<string, AccountTuning> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, AccountTuning> = {};
+  for (const [rawEmail, rawTuning] of Object.entries(value as Record<string, unknown>)) {
+    const email = normalizeEmail(rawEmail);
+    if (!email || !rawTuning || typeof rawTuning !== "object") continue;
+    const tuning = rawTuning as { multiplier?: unknown; weeklyReserve?: unknown };
+    const multiplierRaw = Number(tuning.multiplier);
+    const reserveRaw = Number(tuning.weeklyReserve);
+    const multiplier =
+      Number.isFinite(multiplierRaw) && multiplierRaw > 0 ? multiplierRaw : 1;
+    const weeklyReserve = Number.isFinite(reserveRaw)
+      ? Math.max(0, Math.min(100, reserveRaw))
+      : 0;
+    const multiplierSource =
+      (rawTuning as { multiplierSource?: unknown }).multiplierSource === "manual"
+        ? "manual"
+        : "auto";
+    if (multiplier === 1 && weeklyReserve === 0) continue;
+    out[email] = { multiplier, weeklyReserve, multiplierSource };
+  }
+  return out;
+}
+
+function sanitizeAccountPlans(value: unknown): Record<string, AccountPlan> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, AccountPlan> = {};
+  for (const [rawEmail, rawPlan] of Object.entries(value as Record<string, unknown>)) {
+    const email = normalizeEmail(rawEmail);
+    if (!email || !rawPlan || typeof rawPlan !== "object") continue;
+    const plan = rawPlan as { tier?: unknown; multiplier?: unknown; at?: unknown };
+    if (typeof plan.tier !== "string" || !plan.tier.trim()) continue;
+    const multiplierRaw = Number(plan.multiplier);
+    out[email] = {
+      tier: plan.tier.trim(),
+      multiplier:
+        Number.isFinite(multiplierRaw) && multiplierRaw > 0 ? multiplierRaw : null,
+      at: typeof plan.at === "number" ? plan.at : Date.now(),
+    };
   }
   return out;
 }
@@ -144,6 +200,8 @@ export function readState(): AutoState {
         raw.sessionBindingSources,
         sessionBindings,
       ),
+      accountTuning: sanitizeAccountTuning(raw.accountTuning),
+      accountPlans: sanitizeAccountPlans(raw.accountPlans),
     };
   } catch {
     return {
@@ -162,6 +220,8 @@ export function readState(): AutoState {
       lastCcSwitchLogMs: null,
       sessionBindings: {},
       sessionBindingSources: {},
+      accountTuning: {},
+      accountPlans: {},
     };
   }
 }
@@ -190,6 +250,12 @@ export function writeState(patch: Partial<AutoState>): AutoState {
       next.sessionBindingSources,
       next.sessionBindings,
     );
+  }
+  if (patch.accountTuning !== undefined) {
+    next.accountTuning = sanitizeAccountTuning(next.accountTuning);
+  }
+  if (patch.accountPlans !== undefined) {
+    next.accountPlans = sanitizeAccountPlans(next.accountPlans);
   }
   try {
     fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -255,6 +321,78 @@ export function removeSessionBinding(agentId: string): AutoState {
   return writeState({
     sessionBindings: nextBindings,
     sessionBindingSources: nextSources,
+    updatedAt: Date.now(),
+  });
+}
+
+export function getAccountTuning(state: AutoState, email: string): AccountTuning {
+  return (
+    state.accountTuning[email.trim().toLowerCase()] ?? {
+      multiplier: 1,
+      weeklyReserve: 0,
+      multiplierSource: "auto",
+    }
+  );
+}
+
+export function setAccountTuning(
+  email: string,
+  patch: Partial<AccountTuning>,
+): AutoState {
+  const key = normalizeEmail(email);
+  if (!key) return readState();
+  const current = readState();
+  const previous = getAccountTuning(current, key);
+  const nextTuning: AccountTuning = {
+    multiplier:
+      patch.multiplier !== undefined ? patch.multiplier : previous.multiplier,
+    weeklyReserve:
+      patch.weeklyReserve !== undefined
+        ? patch.weeklyReserve
+        : previous.weeklyReserve,
+    multiplierSource:
+      patch.multiplier !== undefined
+        ? (patch.multiplierSource ?? "manual")
+        : previous.multiplierSource,
+  };
+  const next = { ...current.accountTuning };
+  if (nextTuning.multiplier === 1 && nextTuning.weeklyReserve === 0) {
+    delete next[key];
+  } else {
+    next[key] = nextTuning;
+  }
+  return writeState({ accountTuning: next, updatedAt: Date.now() });
+}
+
+export function setDetectedPlan(
+  email: string,
+  tier: string,
+  multiplier: number | null,
+): AutoState {
+  const key = normalizeEmail(email);
+  if (!key) return readState();
+  const current = readState();
+  const plans = {
+    ...current.accountPlans,
+    [key]: { tier, multiplier, at: Date.now() },
+  };
+  const tuning = getAccountTuning(current, key);
+  const tuningMap = { ...current.accountTuning };
+  if (tuning.multiplierSource !== "manual" && multiplier !== null) {
+    const nextTuning: AccountTuning = {
+      multiplier,
+      weeklyReserve: tuning.weeklyReserve,
+      multiplierSource: "auto",
+    };
+    if (nextTuning.multiplier === 1 && nextTuning.weeklyReserve === 0) {
+      delete tuningMap[key];
+    } else {
+      tuningMap[key] = nextTuning;
+    }
+  }
+  return writeState({
+    accountPlans: plans,
+    accountTuning: tuningMap,
     updatedAt: Date.now(),
   });
 }

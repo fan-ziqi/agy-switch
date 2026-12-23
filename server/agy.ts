@@ -5,13 +5,17 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { PYTHON_SOURCE } from "./agy-helper";
 import {
+  getAccountTuning,
   getSessionBinding,
   logAuto,
   readState,
+  setAccountTuning as writeAccountTuning,
+  setDetectedPlan,
   setPinnedAccount,
   setSessionBinding,
 } from "./state";
 import {
+  accountTuningSetRpc,
   accountsListRpc,
   accountsRefreshRpc,
   accountsSwitchRpc,
@@ -89,6 +93,10 @@ type AccountsPayload = {
     addedAt: number | null;
     at: number | null;
     fresh: boolean;
+    multiplier: number;
+    weeklyReserve: number;
+    multiplierSource: "auto" | "manual";
+    planTier: string | null;
   }>;
 };
 
@@ -813,11 +821,85 @@ export async function readSessions(includeClosed: boolean): Promise<SessionRow[]
 // --------------------------------------------------------------------------
 
 export async function listAccounts(_input: RpcInput<typeof accountsListRpc>) {
-  return helper<AccountsPayload>(["snapshot"], 30_000);
+  return decorateAccounts(await helper<AccountsPayload>(["snapshot"], 30_000));
 }
 
+const PLAN_PROBE_TTL_MS = 6 * 60 * 60_000;
+
 export async function refreshAccounts(input: RpcInput<typeof accountsRefreshRpc>) {
-  return helper<AccountsPayload>(["refresh", input.email ?? "all"], 240_000);
+  const payload = await helper<AccountsPayload>(
+    ["refresh", input.email ?? "all"],
+    240_000,
+  );
+  const targets = input.email
+    ? [input.email]
+    : payload.accounts.map((account) => account.email);
+  for (const email of targets) {
+    const key = email.trim().toLowerCase();
+    const current = readState();
+    const knownPlan = current.accountPlans[key];
+    if (knownPlan && Date.now() - knownPlan.at < PLAN_PROBE_TTL_MS) continue;
+    try {
+      const detected = await helper<{
+        ok: boolean;
+        tier: string | null;
+        multiplier: number | null;
+        error: string | null;
+      }>(["plan_probe", email], 40_000);
+      if (detected.ok && detected.tier) {
+        const before = getAccountTuning(readState(), email).multiplier;
+        const afterState = setDetectedPlan(email, detected.tier, detected.multiplier);
+        const after = getAccountTuning(afterState, email).multiplier;
+        logAuto(
+          `plan detected: ${email} ${detected.tier} -> ${after}x` +
+            (before !== after ? ` (was ${before}x)` : ""),
+        );
+      } else if (!detected.ok) {
+        logAuto(`plan probe failed for ${email}: ${detected.error ?? "unknown"}`);
+      }
+    } catch (error) {
+      logAuto(`plan probe failed for ${email}: ${String(error)}`);
+    }
+  }
+  return decorateAccounts(payload);
+}
+
+function decorateAccounts(payload: AccountsPayload): AccountsPayload {
+  const state = readState();
+  return {
+    ...payload,
+    accounts: payload.accounts.map((account) => {
+      const tuning = getAccountTuning(state, account.email);
+      const plan = state.accountPlans[account.email.trim().toLowerCase()];
+      return {
+        ...account,
+        multiplier: tuning.multiplier,
+        weeklyReserve: tuning.weeklyReserve,
+        multiplierSource: tuning.multiplierSource,
+        planTier: plan?.tier ?? null,
+      };
+    }),
+  };
+}
+
+export async function setAccountTuningConfig(
+  input: RpcInput<typeof accountTuningSetRpc>,
+) {
+  const email = input.email.trim().toLowerCase();
+  const state = writeAccountTuning(email, {
+    multiplier: input.multiplier,
+    weeklyReserve: input.weeklyReserve,
+  });
+  const tuning = getAccountTuning(state, email);
+  logAuto(
+    `account tuning: ${email} multiplier=${tuning.multiplier} weeklyReserve=${tuning.weeklyReserve}`,
+  );
+  return {
+    ok: true,
+    email,
+    multiplier: tuning.multiplier,
+    weeklyReserve: tuning.weeklyReserve,
+  };
 }
 
 export async function switchAccount(input: RpcInput<typeof accountsSwitchRpc>) {

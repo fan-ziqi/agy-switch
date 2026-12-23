@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { helper } from "./agy";
+import { helper, refreshAccounts } from "./agy";
 import {
   DEFAULT_REFRESH_MINUTES,
   MIN_REFRESH_MINUTES,
@@ -33,7 +33,7 @@ async function refreshAll() {
     let ok = 0;
     for (const account of snapshot.accounts) {
       try {
-        await helper(["refresh", account.email], 120_000);
+        await refreshAccounts({ email: account.email });
         ok += 1;
       } catch (error) {
         log(`refresh ${account.email} failed: ${String(error)}`);

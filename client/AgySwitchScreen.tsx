@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import {
+  accountTuningSetRpc,
   accountsListRpc,
   accountsRefreshRpc,
   accountsSwitchRpc,
@@ -305,10 +306,127 @@ function IconButton({
   );
 }
 
+function formatTuningNumber(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+}
+
+function AccountTuningEditor({
+  email,
+  multiplier,
+  weeklyReserve,
+  multiplierSource,
+  planTier,
+  theme,
+  disabled,
+  onSave,
+}: {
+  email: string;
+  multiplier: number;
+  weeklyReserve: number;
+  multiplierSource: "auto" | "manual";
+  planTier: string | null;
+  theme: PluginScreenProps["theme"];
+  disabled?: boolean;
+  onSave: (input: {
+    email: string;
+    multiplier?: number;
+    weeklyReserve?: number;
+  }) => void;
+}) {
+  const [multiplierDraft, setMultiplierDraft] = useState(formatTuningNumber(multiplier));
+  const [reserveDraft, setReserveDraft] = useState(formatTuningNumber(weeklyReserve));
+  useEffect(() => {
+    setMultiplierDraft(formatTuningNumber(multiplier));
+    setReserveDraft(formatTuningNumber(weeklyReserve));
+  }, [email, multiplier, weeklyReserve]);
+
+  const save = () => {
+    const multiplierRaw = Number(multiplierDraft);
+    const reserveRaw = Number(reserveDraft);
+    const nextMultiplier =
+      Number.isFinite(multiplierRaw) && multiplierRaw > 0 ? multiplierRaw : 1;
+    const nextReserve = Number.isFinite(reserveRaw)
+      ? Math.max(0, Math.min(100, reserveRaw))
+      : 0;
+    setMultiplierDraft(formatTuningNumber(nextMultiplier));
+    setReserveDraft(formatTuningNumber(nextReserve));
+    const changedMultiplier = nextMultiplier !== multiplier;
+    const changedReserve = nextReserve !== weeklyReserve;
+    if (!changedMultiplier && !changedReserve) return;
+    onSave({
+      email,
+      ...(changedMultiplier ? { multiplier: nextMultiplier } : {}),
+      ...(changedReserve ? { weeklyReserve: nextReserve } : {}),
+    });
+  };
+
+  const inputStyle = {
+    width: 46,
+    minWidth: 46,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 3,
+    backgroundColor: theme.colors.surface2,
+    color: theme.colors.foreground,
+    fontSize: 10,
+    textAlign: "center" as const,
+  };
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: 10,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>套餐倍数</Text>
+        <TextInput
+          accessibilityLabel={`${email} 套餐倍数`}
+          value={multiplierDraft}
+          onChangeText={setMultiplierDraft}
+          onBlur={save}
+          onSubmitEditing={save}
+          editable={!disabled}
+          keyboardType="numeric"
+          returnKeyType="done"
+          style={inputStyle}
+        />
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>x</Text>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>周保留线</Text>
+        <TextInput
+          accessibilityLabel={`${email} 周额度保留线`}
+          value={reserveDraft}
+          onChangeText={setReserveDraft}
+          onBlur={save}
+          onSubmitEditing={save}
+          editable={!disabled}
+          keyboardType="numeric"
+          returnKeyType="done"
+          style={inputStyle}
+        />
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>%</Text>
+      </View>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 9.5 }}>
+        {planTier
+          ? `${planTier} · ${multiplierSource === "manual" ? "手动" : "自动识别"}`
+          : "套餐未识别"}
+      </Text>
+    </View>
+  );
+}
+
 export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const listAccounts = useRpc(accountsListRpc);
   const refreshAccounts = useRpc(accountsRefreshRpc);
   const switchAccount = useRpc(accountsSwitchRpc);
+  const setAccountTuning = useRpc(accountTuningSetRpc);
   const listSessions = useRpc(sessionsListRpc);
   const reloadSessions = useRpc(sessionsReloadRpc);
   const resumeSessions = useRpc(sessionsResumeRpc);
@@ -527,6 +645,18 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       toast.show("账号参与状态已更新", { variant: "success" });
     },
     onError: (error) => toast.error(`更新失败：${String(error)}`),
+  });
+  const accountTuningMutation = useMutation({
+    mutationFn: (input: {
+      email: string;
+      multiplier?: number;
+      weeklyReserve?: number;
+    }) => setAccountTuning(input),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["agy-switch", "accounts"] });
+      toast.show(`已保存 ${data.email.split("@")[0]} 的账号配置`, { variant: "success" });
+    },
+    onError: (error) => toast.error(`保存账号配置失败：${String(error)}`),
   });
 
   const reloadMutation = useMutation({
@@ -1481,6 +1611,17 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         ) : null}
                       </View>
                     </View>
+
+                    <AccountTuningEditor
+                      email={account.email}
+                      multiplier={account.multiplier ?? 1}
+                      weeklyReserve={account.weeklyReserve ?? 0}
+                      multiplierSource={account.multiplierSource ?? "auto"}
+                      planTier={account.planTier ?? null}
+                      theme={theme}
+                      disabled={accountTuningMutation.isPending}
+                      onSave={(input) => accountTuningMutation.mutate(input)}
+                    />
 
                     <View style={styles.quotaGrid}>
                       <QuotaTile

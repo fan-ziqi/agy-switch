@@ -18,6 +18,10 @@ const AccountSchema = z.object({
   addedAt: z.number().nullable(),
   at: z.number().nullable(),
   fresh: z.boolean(),
+  multiplier: z.number(),
+  weeklyReserve: z.number(),
+  multiplierSource: z.enum(["auto", "manual"]),
+  planTier: z.string().nullable(),
 });
 
 const AccountsOutput = z.object({
@@ -68,6 +72,21 @@ export const accountsSwitchRpc = defineRpc({
     five: z.number().nullable(),
     weekly: z.number().nullable(),
     error: z.string().nullable(),
+  }),
+});
+
+export const accountTuningSetRpc = defineRpc({
+  name: "agy.accounts.tuning.set",
+  input: z.object({
+    email: z.string(),
+    multiplier: z.number().optional(),
+    weeklyReserve: z.number().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    email: z.string(),
+    multiplier: z.number(),
+    weeklyReserve: z.number(),
   }),
 });
 

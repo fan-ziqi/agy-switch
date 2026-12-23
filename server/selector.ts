@@ -8,6 +8,8 @@ export type SelectorAccount = {
   email: string;
   requiresReauth: boolean;
   hasRefreshToken: boolean;
+  multiplier: number;
+  weeklyReserve: number;
   five: QuotaWindow;
   weekly: QuotaWindow;
   thirdFive: QuotaWindow;
@@ -19,6 +21,7 @@ export type AccountSelection = {
   score: number;
   headroom: number;
   load: number;
+  multiplier: number;
 };
 
 const MIN_FIVE_HOUR_PCT = 10;
@@ -58,12 +61,32 @@ export function selectBalancedAccount(
     const five = windowRemaining(fiveWindow, now);
     const weekly = windowRemaining(weeklyWindow, now);
     if (five === null || weekly === null) continue;
-    if (five < MIN_FIVE_HOUR_PCT || weekly < MIN_WEEKLY_PCT) continue;
+    const multiplier =
+      Number.isFinite(account.multiplier) && account.multiplier > 0
+        ? account.multiplier
+        : 1;
+    const weeklyReserve = Number.isFinite(account.weeklyReserve)
+      ? Math.max(0, Math.min(100, account.weeklyReserve))
+      : 0;
+    const geminiWeekly = windowRemaining(account.weekly, now);
+    if (geminiWeekly !== null && geminiWeekly <= weeklyReserve) continue;
+    if (
+      five * multiplier < MIN_FIVE_HOUR_PCT ||
+      weekly * multiplier < MIN_WEEKLY_PCT
+    ) {
+      continue;
+    }
 
-    const headroom = Math.min(five, weekly);
+    const headroom = Math.min(five, weekly) * multiplier;
     const load = loads[key] ?? 0;
     const score = headroom / (1 + load);
-    const candidate: AccountSelection = { email, score, headroom, load };
+    const candidate: AccountSelection = {
+      email,
+      score,
+      headroom,
+      load,
+      multiplier,
+    };
 
     if (
       best === null ||
