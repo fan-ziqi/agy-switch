@@ -345,6 +345,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     settings.status === "ready" ? settings.values.refreshIntervalMinutes : 60;
   const showClaudeUsage =
     settings.status === "ready" ? settings.values.showClaudeUsage : true;
+  const loadBalanceEnabled =
+    settings.status === "ready" ? settings.values.loadBalanceEnabled : false;
+  const loadBalanceAccounts =
+    settings.status === "ready" ? settings.values.loadBalanceAccounts : [];
   const saveInterval = (minutes: number) => {
     if (settings.status !== "ready" || settings.saving) return;
     void settings
@@ -370,6 +374,53 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
           toast.error(settings.saveError ?? "Claude 用量开关保存失败");
         }
       });
+  };
+  const saveLoadBalance = (patch: {
+    loadBalanceEnabled?: boolean;
+    loadBalanceAccounts?: string[];
+  }) => {
+    if (settings.status !== "ready" || settings.saving) return;
+    const nextEnabled = patch.loadBalanceEnabled ?? settings.values.loadBalanceEnabled;
+    let nextAccounts = patch.loadBalanceAccounts ?? settings.values.loadBalanceAccounts;
+    if (
+      nextEnabled &&
+      nextAccounts.length === 0 &&
+      patch.loadBalanceEnabled === true
+    ) {
+      nextAccounts = (accountsQuery.data?.accounts ?? []).map((account) => account.email);
+    }
+    void settings
+      .save(
+        {
+          ...settings.values,
+          loadBalanceEnabled: nextEnabled,
+          loadBalanceAccounts: nextAccounts,
+        },
+        settings.revision,
+      )
+      .then((ok) => {
+        if (ok) {
+          toast.show(
+            nextEnabled
+              ? `已开启负载均衡（${nextAccounts.length} 个账号）`
+              : "已关闭负载均衡",
+            { variant: "success" },
+          );
+        } else {
+          toast.error(settings.saveError ?? "负载均衡设置保存失败");
+        }
+      });
+  };
+  const toggleLoadBalanceAccount = (email: string) => {
+    if (settings.status !== "ready" || settings.saving) return;
+    const key = email.toLowerCase();
+    const exists = settings.values.loadBalanceAccounts.some(
+      (item) => item.toLowerCase() === key,
+    );
+    const next = exists
+      ? settings.values.loadBalanceAccounts.filter((item) => item.toLowerCase() !== key)
+      : [...settings.values.loadBalanceAccounts, email];
+    saveLoadBalance({ loadBalanceAccounts: next });
   };
 
   const refreshMutation = useMutation({
@@ -987,6 +1038,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     if (b.email === current) return 1;
     return a.email.localeCompare(b.email);
   });
+  const loadBalanceSelected = new Set(
+    loadBalanceAccounts.map((email) => email.toLowerCase()),
+  );
   const excludedEmails = useMemo(
     () => new Set(disabledAccounts.map((email) => email.toLowerCase())),
     [disabledAccounts],
@@ -1145,6 +1199,30 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
 
             <View style={styles.controlItem}>
               <Icon
+                name="Scale"
+                size={14}
+                color={loadBalanceEnabled ? theme.colors.accent : theme.colors.foregroundMuted}
+              />
+              <Text style={styles.controlLabel}>负载均衡</Text>
+              <Toggle
+                checked={loadBalanceEnabled}
+                disabled={settings.status !== "ready" || settings.saving}
+                onChange={() =>
+                  saveLoadBalance({ loadBalanceEnabled: !loadBalanceEnabled })
+                }
+                onColor={theme.colors.accent}
+                offColor={theme.colors.surface2}
+                knobOn={theme.colors.accentForeground}
+                knobOff={theme.colors.foregroundMuted}
+                width={32}
+                height={17}
+              />
+            </View>
+
+            <View style={styles.controlDivider} />
+
+            <View style={styles.controlItem}>
+              <Icon
                 name="Zap"
                 size={14}
                 color={autoEnabled ? theme.colors.accent : theme.colors.foregroundMuted}
@@ -1202,6 +1280,43 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             </Pressable>
           </View>
 
+          {loadBalanceEnabled ? (
+            <View style={styles.controlBar}>
+              <Text style={styles.controlLabel}>均衡账号</Text>
+              {ordered.map((account) => {
+                const active = loadBalanceSelected.has(account.email.toLowerCase());
+                return (
+                  <Pressable
+                    key={account.email}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: active }}
+                    accessibilityLabel={`${active ? "取消" : "选择"}负载均衡账号 ${account.email}`}
+                    disabled={settings.status !== "ready" || settings.saving}
+                    onPress={() => toggleLoadBalanceAccount(account.email)}
+                    style={[
+                      styles.pill,
+                      active ? styles.pillActive : null,
+                      { opacity: settings.saving ? 0.5 : 1 },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.pillText, active ? styles.pillTextActive : null]}
+                      numberOfLines={1}
+                    >
+                      {account.email.split("@")[0]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              <Text style={styles.faint}>
+                已选 {loadBalanceAccounts.length}/{ordered.length}
+                {loadBalanceEnabled && loadBalanceAccounts.length === 0
+                  ? " · 请至少选择一个账号"
+                  : ""}
+              </Text>
+            </View>
+          ) : null}
+
           {showControlInfo ? (
             <View style={styles.controlInfo}>
               <Text style={styles.faint}>
@@ -1217,6 +1332,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               <Text style={styles.faint}>
                 自动切号：每分钟检查额度与本地报错，额度低才探测并切换
                 {excludedCount > 0 ? ` · 已排除 ${excludedCount} 个` : ""}
+              </Text>
+              <Text style={styles.faint}>
+                负载均衡：创建 Antigravity agent/subagent 时，按模型额度与当前会话负载在选中账号间自动分配；Antigravity 原生子 Agent 继承父账号
               </Text>
               <Text style={styles.faint}>
                 {autoQuery.data?.lastSwitch

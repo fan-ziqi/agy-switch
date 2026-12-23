@@ -342,7 +342,7 @@ function toMs(value: unknown): number | null {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-function localAgentMeta(): Map<string, Record<string, unknown>> {
+export function localAgentMeta(): Map<string, Record<string, unknown>> {
   const meta = new Map<string, Record<string, unknown>>();
   const root = path.join(os.homedir(), ".paseo", "agents");
   let dirs: string[] = [];
@@ -668,6 +668,47 @@ function sessionSignals(): Map<string, SessionSignal> {
     }
   }
   return map;
+}
+
+export type LocalActiveAgent = {
+  id: string;
+  status: string;
+  model: string | null;
+  account: string | null;
+};
+
+/**
+ * Active Paseo Antigravity agents with their model and the account observed
+ * from the live agy process/log (if loaded). Used by load balancing to score
+ * accounts by current session load without shelling out to the Paseo CLI.
+ */
+export function localActiveAgents(): LocalActiveAgent[] {
+  const meta = localAgentMeta();
+  const signals = sessionSignals();
+  const out: LocalActiveAgent[] = [];
+  for (const [id, info] of meta) {
+    const status = String(info.lastStatus || "").toLowerCase();
+    if (status !== "running" && status !== "idle") continue;
+    const persistence = (info.persistence as Record<string, unknown> | undefined) || {};
+    const runtime = (info.runtimeInfo as Record<string, unknown> | undefined) || {};
+    const sessionId = String(persistence.sessionId || runtime.sessionId || "");
+    const uuid = sessionId.match(UUID_RE)?.[0] || null;
+    const signal = uuid ? signals.get(uuid) : undefined;
+    const agentConfig = (info.config as Record<string, unknown> | undefined) || {};
+    out.push({
+      id,
+      status,
+      model: typeof agentConfig.model === "string" ? agentConfig.model : null,
+      account: signal?.email ?? null,
+    });
+  }
+  return out;
+}
+
+export function localAgentModel(agentId: string): string | null {
+  const info = localAgentMeta().get(agentId);
+  const agentConfig = (info?.config as Record<string, unknown> | undefined) || {};
+  return typeof agentConfig.model === "string" ? agentConfig.model : null;
 }
 
 

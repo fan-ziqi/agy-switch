@@ -9,6 +9,8 @@ export const agySettings = defineSettings({
   schema: z.object({
     refreshIntervalMinutes: z.number().int().min(5).max(1440).default(60),
     showClaudeUsage: z.boolean().default(true),
+    loadBalanceEnabled: z.boolean().default(false),
+    loadBalanceAccounts: z.array(z.string()).default([]),
   }),
 });
 

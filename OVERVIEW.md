@@ -12,6 +12,8 @@ An optional automatic mode checks the signed-in account every minute. When the 5
 
 Individual sessions can also be pinned to a fixed account. Pinned sessions launch through agy's SSH token-file mode using that account's credential, so they stay isolated from GNOME keyring switches, auto-switch, and drift cleanup, and their token refreshes never overwrite the global keyring login.
 
+An optional load-balancing mode spreads newly created Antigravity agents (including Paseo subagents created through the built-in tools, SDK, or CLI) across a selected set of accounts. Each assignment scores the relevant model quota headroom against the account's current session load, binds the session to the chosen account, and launches it through the isolated token-file path. Antigravity-native subagents run inside the parent process and inherit the parent's account.
+
 Each Antigravity session shows a pill above its composer with the account it uses and the remaining 5-hour and weekly quota. Clicking opens a detail popover with progress bars for all four quota windows, reset countdowns, and the last refresh time; the button in its top-right corner refreshes that account.
 
 The quota refresh interval is set directly from the segmented control in the panel header. It defaults to 60 minutes.

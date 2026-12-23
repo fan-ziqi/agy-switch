@@ -16,7 +16,6 @@ import {
   bindSession,
   listAccounts,
   listSessions,
-  prepareBoundSessionOpen,
   refreshAccounts,
   reloadSessions,
   resumeSessions,
@@ -31,6 +30,11 @@ import {
   startAutoSwitch,
 } from "./server/auto";
 import { onAfterAgentArchive, onBeforeAgentOpen } from "./server/hooks";
+import {
+  LOAD_BALANCE_MODEL_META,
+  resolveSessionOpenAccount,
+  setLoadBalanceConfig,
+} from "./server/loadbalance";
 import { startScheduledRefresh } from "./server/refresh";
 import { getSessionBinding, logAuto, removeSessionBinding } from "./server/state";
 import { DEFAULT_REFRESH_MINUTES, agySettings } from "./shared/settings";
@@ -53,13 +57,26 @@ export default function contribute(server: PluginServerContext) {
   const stopOpenHook = onBeforeAgentOpen(server, async (request) => {
     if (request.provider !== "antigravity") return;
     if (request.purpose === "history") return;
-    const extraEnv = await prepareBoundSessionOpen(request.agentId);
+    const extraEnv = await resolveSessionOpenAccount(request);
     if (!extraEnv) return;
     return {
       ...request,
       env: {
         ...request.env,
         ...extraEnv,
+      },
+    };
+  });
+
+  const stopCreateHook = server.addHook("agent.create.before", async ({ request }) => {
+    if (!String(request.config.provider || "").includes("antigravity")) return;
+    const model = typeof request.config.model === "string" ? request.config.model : null;
+    if (model !== null && request.metadata?.[LOAD_BALANCE_MODEL_META] === model) return;
+    return {
+      ...request,
+      metadata: {
+        ...(request.metadata ?? {}),
+        [LOAD_BALANCE_MODEL_META]: model,
       },
     };
   });
@@ -76,6 +93,10 @@ export default function contribute(server: PluginServerContext) {
   type SettingsState = Awaited<ReturnType<typeof settings.read>>;
   const applySettings = (state: SettingsState) => {
     if (state.status !== "ready") return;
+    setLoadBalanceConfig({
+      enabled: state.values.loadBalanceEnabled,
+      accounts: state.values.loadBalanceAccounts,
+    });
     const next = Math.min(1440, Math.max(5, Math.round(state.values.refreshIntervalMinutes)));
     if (next === refreshIntervalMinutes) return;
     refreshIntervalMinutes = next;
@@ -88,6 +109,7 @@ export default function contribute(server: PluginServerContext) {
   });
   return () => {
     stopOpenHook();
+    stopCreateHook();
     stopArchiveHook();
     stopBoundSessionWaiters();
     stopAuto();

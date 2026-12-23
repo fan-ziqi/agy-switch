@@ -1,0 +1,85 @@
+export type QuotaWindow = {
+  value: number | null;
+  reset: number | null;
+  disabled: boolean;
+};
+
+export type SelectorAccount = {
+  email: string;
+  requiresReauth: boolean;
+  hasRefreshToken: boolean;
+  five: QuotaWindow;
+  weekly: QuotaWindow;
+  thirdFive: QuotaWindow;
+  thirdWeekly: QuotaWindow;
+};
+
+export type AccountSelection = {
+  email: string;
+  score: number;
+  headroom: number;
+  load: number;
+};
+
+const MIN_FIVE_HOUR_PCT = 10;
+const MIN_WEEKLY_PCT = 5;
+
+export function isThirdPartyModel(model: string | null | undefined): boolean {
+  const value = (model ?? "").toLowerCase();
+  return value.includes("claude") || value.includes("gpt");
+}
+
+export function windowRemaining(window: QuotaWindow, now: number): number | null {
+  if (window.disabled || window.value === null) return null;
+  // A reset time in the past means the quota window has rolled over even if
+  // the cached usage snapshot has not been refreshed yet.
+  if (window.reset !== null && window.reset <= now) return 100;
+  return Math.max(0, Math.min(100, window.value));
+}
+
+export function selectBalancedAccount(
+  accounts: SelectorAccount[],
+  loads: Record<string, number>,
+  model: string | null | undefined,
+  allowedEmails: ReadonlySet<string>,
+  now: number,
+): AccountSelection | null {
+  const thirdParty = isThirdPartyModel(model);
+  let best: AccountSelection | null = null;
+
+  for (const account of accounts) {
+    const email = account.email.trim();
+    const key = email.toLowerCase();
+    if (!email || !allowedEmails.has(key)) continue;
+    if (account.requiresReauth || !account.hasRefreshToken) continue;
+
+    const fiveWindow = thirdParty ? account.thirdFive : account.five;
+    const weeklyWindow = thirdParty ? account.thirdWeekly : account.weekly;
+    const five = windowRemaining(fiveWindow, now);
+    const weekly = windowRemaining(weeklyWindow, now);
+    if (five === null || weekly === null) continue;
+    if (five < MIN_FIVE_HOUR_PCT || weekly < MIN_WEEKLY_PCT) continue;
+
+    const headroom = Math.min(five, weekly);
+    const load = loads[key] ?? 0;
+    const score = headroom / (1 + load);
+    const candidate: AccountSelection = { email, score, headroom, load };
+
+    if (
+      best === null ||
+      candidate.score > best.score ||
+      (candidate.score === best.score && candidate.headroom > best.headroom) ||
+      (candidate.score === best.score &&
+        candidate.headroom === best.headroom &&
+        candidate.load < best.load) ||
+      (candidate.score === best.score &&
+        candidate.headroom === best.headroom &&
+        candidate.load === best.load &&
+        candidate.email.localeCompare(best.email) < 0)
+    ) {
+      best = candidate;
+    }
+  }
+
+  return best;
+}
