@@ -80,7 +80,11 @@ export const sessionsListRpc = defineRpc({
 
 export const sessionsReloadRpc = defineRpc({
   name: "agy.sessions.reload",
-  input: z.object({ ids: z.array(z.string()), resume: z.boolean() }),
+  input: z.object({
+    ids: z.array(z.string()),
+    resume: z.boolean(),
+    prompt: z.string().optional(),
+  }),
   output: z.object({
     reloaded: z.array(z.string()),
     failed: z.array(z.object({ id: z.string(), error: z.string() })),
@@ -90,6 +94,8 @@ export const sessionsReloadRpc = defineRpc({
 });
 
 const AutoStatus = z.object({
+  mode: z.enum(["manual", "auto", "loadbalance"]),
+  guardEnabled: z.boolean(),
   enabled: z.boolean(),
   disabledAccounts: z.array(z.string()),
   updatedAt: z.number().nullable(),
@@ -112,6 +118,15 @@ const AutoStatus = z.object({
     })
     .nullable(),
   sessionBindings: z.record(z.string(), z.string()),
+});
+
+export const modeSetRpc = defineRpc({
+  name: "agy.mode.set",
+  input: z.object({
+    mode: z.enum(["manual", "auto", "loadbalance"]),
+    guardEnabled: z.boolean().optional(),
+  }),
+  output: AutoStatus,
 });
 
 export const guardSetRpc = defineRpc({
@@ -143,7 +158,7 @@ export const autoSetAccountRpc = defineRpc({
 
 export const sessionsResumeRpc = defineRpc({
   name: "agy.sessions.resume",
-  input: z.object({ ids: z.array(z.string()) }),
+  input: z.object({ ids: z.array(z.string()), prompt: z.string().optional() }),
   output: z.object({
     resumed: z.array(z.string()),
     failed: z.array(z.object({ id: z.string(), error: z.string() })),

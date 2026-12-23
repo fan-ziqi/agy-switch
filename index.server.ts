@@ -7,6 +7,7 @@ import {
   autoSetRpc,
   autoStatusRpc,
   guardSetRpc,
+  modeSetRpc,
   sessionsBindRpc,
   sessionsListRpc,
   sessionsReloadRpc,
@@ -14,16 +15,19 @@ import {
 } from "./shared/agy";
 import {
   bindSession,
+  knownAccountEmails,
   listAccounts,
   listSessions,
   refreshAccounts,
   reloadSessions,
   resumeSessions,
+  setResumePrompt,
   stopBoundSessionWaiters,
   switchAccount,
 } from "./server/agy";
 import {
   getAutoStatus,
+  setMode,
   setAutoAccount,
   setAutoEnabled,
   setGuard,
@@ -33,10 +37,15 @@ import { onAfterAgentArchive, onBeforeAgentOpen } from "./server/hooks";
 import {
   LOAD_BALANCE_MODEL_META,
   resolveSessionOpenAccount,
-  setLoadBalanceConfig,
 } from "./server/loadbalance";
 import { startScheduledRefresh } from "./server/refresh";
-import { getSessionBinding, logAuto, removeSessionBinding } from "./server/state";
+import {
+  getSessionBinding,
+  logAuto,
+  readState,
+  removeSessionBinding,
+  writeState,
+} from "./server/state";
 import { DEFAULT_REFRESH_MINUTES, agySettings } from "./shared/settings";
 
 export default function contribute(server: PluginServerContext) {
@@ -48,6 +57,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(sessionsResumeRpc, resumeSessions);
   server.handle(sessionsBindRpc, bindSession);
   server.handle(autoStatusRpc, getAutoStatus);
+  server.handle(modeSetRpc, setMode);
   server.handle(autoSetRpc, setAutoEnabled);
   server.handle(autoSetAccountRpc, setAutoAccount);
   server.handle(guardSetRpc, setGuard);
@@ -91,12 +101,30 @@ export default function contribute(server: PluginServerContext) {
   let refreshIntervalMinutes = DEFAULT_REFRESH_MINUTES;
   const refresh = startScheduledRefresh(() => refreshIntervalMinutes * 60_000);
   type SettingsState = Awaited<ReturnType<typeof settings.read>>;
+  const migrateLegacySelection = (legacyAccounts: string[]) => {
+    const current = readState();
+    if (current.selectionMigrated) return;
+    if (legacyAccounts.length === 0) {
+      writeState({ selectionMigrated: true });
+      return;
+    }
+    const known = knownAccountEmails();
+    if (known === null) return;
+    const selected = new Set(
+      legacyAccounts.map((email) => email.trim().toLowerCase()).filter(Boolean),
+    );
+    const disabled = known.filter((email) => !selected.has(email.toLowerCase()));
+    writeState({
+      disabledAccounts: disabled,
+      selectionMigrated: true,
+      updatedAt: Date.now(),
+    });
+    logAuto(`migrated legacy load balance selection (${selected.size} accounts enabled)`);
+  };
   const applySettings = (state: SettingsState) => {
     if (state.status !== "ready") return;
-    setLoadBalanceConfig({
-      enabled: state.values.loadBalanceEnabled,
-      accounts: state.values.loadBalanceAccounts,
-    });
+    migrateLegacySelection(state.values.loadBalanceAccounts);
+    setResumePrompt(state.values.reloadPrompt);
     const next = Math.min(1440, Math.max(5, Math.round(state.values.refreshIntervalMinutes)));
     if (next === refreshIntervalMinutes) return;
     refreshIntervalMinutes = next;

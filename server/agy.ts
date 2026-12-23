@@ -43,6 +43,17 @@ function python(): Promise<string> {
   return pythonBinary;
 }
 const RESUME_PROMPT = "继续";
+let defaultResumePrompt = RESUME_PROMPT;
+
+export function setResumePrompt(text: string): void {
+  const trimmed = text.trim();
+  defaultResumePrompt = trimmed || RESUME_PROMPT;
+}
+
+function resolveResumePrompt(value?: string | null): string {
+  const trimmed = (value ?? "").trim();
+  return trimmed || defaultResumePrompt;
+}
 const ACCOUNTS_PATH = path.join(os.homedir(), ".cc-switch", "agy_accounts.json");
 const TOKEN_PATH = path.join(
   os.homedir(),
@@ -827,6 +838,7 @@ export async function listSessions(input: RpcInput<typeof sessionsListRpc>) {
 
 export async function reloadSessions(input: RpcInput<typeof sessionsReloadRpc>) {
   const binary = await paseo();
+  const resumePrompt = resolveResumePrompt(input.prompt);
   const reloaded: string[] = [];
   const failed: Array<{ id: string; error: string }> = [];
   for (const id of input.ids) {
@@ -842,7 +854,7 @@ export async function reloadSessions(input: RpcInput<typeof sessionsReloadRpc>) 
   if (input.resume) {
     for (const id of reloaded) {
       try {
-        await execCommand(binary, ["agent", "send", "--no-wait", id, RESUME_PROMPT], {
+        await execCommand(binary, ["agent", "send", "--no-wait", id, resumePrompt], {
           timeout: 90_000,
         });
         resumed.push(id);
@@ -855,13 +867,14 @@ export async function reloadSessions(input: RpcInput<typeof sessionsReloadRpc>) 
 }
 
 
-export async function resumeAgents(ids: string[]) {
+export async function resumeAgents(ids: string[], prompt?: string) {
   const binary = await paseo();
+  const resumePrompt = resolveResumePrompt(prompt);
   const resumed: string[] = [];
   const failed: Array<{ id: string; error: string }> = [];
   for (const id of ids) {
     try {
-      await execCommand(binary, ["agent", "send", "--no-wait", id, RESUME_PROMPT], {
+      await execCommand(binary, ["agent", "send", "--no-wait", id, resumePrompt], {
         timeout: 90_000,
       });
       resumed.push(id);
@@ -873,7 +886,7 @@ export async function resumeAgents(ids: string[]) {
 }
 
 export async function resumeSessions(input: RpcInput<typeof sessionsResumeRpc>) {
-  return resumeAgents(input.ids);
+  return resumeAgents(input.ids, input.prompt);
 }
 
 export async function bindSession(input: RpcInput<typeof sessionsBindRpc>) {

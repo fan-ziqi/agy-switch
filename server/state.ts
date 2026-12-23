@@ -12,7 +12,12 @@ export type GuardRestore = {
   at: number;
 };
 
+export type PluginMode = "manual" | "auto" | "loadbalance";
+
 export type AutoState = {
+  mode: PluginMode;
+  guardEnabled: boolean;
+  selectionMigrated: boolean;
   enabled: boolean;
   disabledAccounts: string[];
   updatedAt: number | null;
@@ -69,8 +74,23 @@ export function logAuto(line: string) {
 export function readState(): AutoState {
   try {
     const raw = JSON.parse(fs.readFileSync(STATE_PATH, "utf8")) as Partial<AutoState>;
+    const mode: PluginMode =
+      raw.mode === "auto" || raw.mode === "loadbalance" || raw.mode === "manual"
+        ? raw.mode
+        : raw.enabled === true
+          ? "auto"
+          : "manual";
+    const guardEnabled =
+      typeof raw.guardEnabled === "boolean"
+        ? raw.guardEnabled
+        : mode === "manual"
+          ? raw.lockEnabled === true
+          : false;
     return {
-      enabled: raw.enabled === true,
+      mode,
+      guardEnabled,
+      selectionMigrated: raw.selectionMigrated === true,
+      enabled: mode === "auto",
       disabledAccounts: normalizeEmails(raw.disabledAccounts),
       updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : null,
       lastCheck: typeof raw.lastCheck === "number" ? raw.lastCheck : null,
@@ -83,7 +103,7 @@ export function readState(): AutoState {
               at: typeof raw.lastSwitch.at === "number" ? raw.lastSwitch.at : Date.now(),
             }
           : null,
-      lockEnabled: raw.lockEnabled !== false,
+      lockEnabled: mode === "auto" || (mode === "manual" && guardEnabled),
       pinnedAccount: typeof raw.pinnedAccount === "string" ? raw.pinnedAccount : null,
       lastGuardRestore:
         raw.lastGuardRestore &&
@@ -107,13 +127,16 @@ export function readState(): AutoState {
     };
   } catch {
     return {
+      mode: "manual",
+      guardEnabled: false,
+      selectionMigrated: false,
       enabled: false,
       disabledAccounts: [],
       updatedAt: null,
       lastCheck: null,
       lastEvent: null,
       lastSwitch: null,
-      lockEnabled: true,
+      lockEnabled: false,
       pinnedAccount: null,
       lastGuardRestore: null,
       lastCcSwitchLogMs: null,
@@ -123,7 +146,20 @@ export function readState(): AutoState {
 }
 
 export function writeState(patch: Partial<AutoState>): AutoState {
-  const next = { ...readState(), ...patch };
+  const current = readState();
+  const next = { ...current, ...patch };
+  if (patch.mode === undefined) {
+    if (patch.enabled !== undefined) {
+      if (patch.enabled) next.mode = "auto";
+      else if (current.mode === "auto") next.mode = "manual";
+    }
+    if (patch.lockEnabled !== undefined && current.mode === "manual") {
+      next.guardEnabled = patch.lockEnabled;
+    }
+  }
+  if (patch.guardEnabled !== undefined) next.guardEnabled = patch.guardEnabled;
+  next.enabled = next.mode === "auto";
+  next.lockEnabled = next.mode === "auto" || (next.mode === "manual" && next.guardEnabled);
   if (patch.disabledAccounts !== undefined) {
     next.disabledAccounts = normalizeEmails(patch.disabledAccounts);
   }
@@ -186,6 +222,8 @@ export function removeSessionBinding(agentId: string): AutoState {
 
 export function toStatus(state: AutoState) {
   return {
+    mode: state.mode,
+    guardEnabled: state.guardEnabled,
     enabled: state.enabled,
     disabledAccounts: state.disabledAccounts,
     updatedAt: state.updatedAt,

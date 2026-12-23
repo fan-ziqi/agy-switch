@@ -27,11 +27,6 @@ const QUOTA_PATH = path.join(
 
 const IDLE_SESSION_WEIGHT = 0.35;
 
-type LoadBalanceConfig = {
-  enabled: boolean;
-  accounts: string[];
-};
-
 type RawTier = {
   name?: unknown;
   utilization?: unknown;
@@ -72,7 +67,6 @@ export type LoadBalanceOpenRequest = {
   labels?: Readonly<Record<string, string>>;
 };
 
-let config: LoadBalanceConfig = { enabled: false, accounts: [] };
 const pendingByAccount = new Map<string, number>();
 let assignLock: Promise<void> = Promise.resolve();
 
@@ -93,42 +87,6 @@ function toMs(value: unknown): number | null {
     return Number.isNaN(parsed) ? null : parsed;
   }
   return null;
-}
-
-function normalizeEmails(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string") continue;
-    const email = item.trim();
-    if (!email) continue;
-    const key = email.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(email);
-  }
-  return out;
-}
-
-export function setLoadBalanceConfig(input: {
-  enabled: boolean;
-  accounts: string[];
-}): void {
-  const next: LoadBalanceConfig = {
-    enabled: input.enabled === true,
-    accounts: normalizeEmails(input.accounts),
-  };
-  const changed =
-    next.enabled !== config.enabled ||
-    next.accounts.join("\n").toLowerCase() !== config.accounts.join("\n").toLowerCase();
-  config = next;
-  if (changed) {
-    logAuto(
-      `load balance ${next.enabled ? "enabled" : "disabled"}` +
-        ` (${next.accounts.length} accounts selected)`,
-    );
-  }
 }
 
 async function withAssignLock<T>(fn: () => Promise<T>): Promise<T> {
@@ -254,9 +212,17 @@ function resolveModel(request: LoadBalanceOpenRequest): string | null {
 
 async function autoAssign(request: LoadBalanceOpenRequest): Promise<string | null> {
   return withAssignLock(async () => {
-    if (!config.enabled) return null;
+    if (readState().mode !== "loadbalance") return null;
     if (getSessionBinding(request.agentId)) return null;
-    if (config.accounts.length === 0) {
+    const state = readState();
+    const accounts = loadSelectorAccounts();
+    const disabled = new Set(state.disabledAccounts.map((email) => email.toLowerCase()));
+    const allowed = new Set(
+      accounts
+        .map((account) => account.email.toLowerCase())
+        .filter((email) => !disabled.has(email)),
+    );
+    if (allowed.size === 0) {
       logAuto(
         `load balance: no accounts selected for ${request.agentId.slice(0, 8)}; using global account`,
       );
@@ -264,9 +230,8 @@ async function autoAssign(request: LoadBalanceOpenRequest): Promise<string | nul
     }
 
     const model = resolveModel(request);
-    const allowed = new Set(config.accounts.map((email) => email.toLowerCase()));
     const selection = selectBalancedAccount(
-      loadSelectorAccounts(),
+      accounts,
       currentLoads(),
       model,
       allowed,
@@ -316,7 +281,7 @@ export async function resolveSessionOpenAccount(
 
   let assigned: string | null = null;
   if (
-    config.enabled &&
+    readState().mode === "loadbalance" &&
     request.reason === "create" &&
     !getSessionBinding(request.agentId)
   ) {

@@ -9,7 +9,13 @@ import {
   resumeAgents,
 } from "./agy";
 import { logAuto, normalizeEmail, readState, toStatus, writeState } from "./state";
-import { autoSetAccountRpc, autoSetRpc, autoStatusRpc, guardSetRpc } from "../shared/agy";
+import {
+  autoSetAccountRpc,
+  autoSetRpc,
+  autoStatusRpc,
+  guardSetRpc,
+  modeSetRpc,
+} from "../shared/agy";
 
 const SCAN_MS = 60_000;
 const GUARD_MS = 30_000;
@@ -379,20 +385,30 @@ export async function setAutoAccount(input: RpcInput<typeof autoSetAccountRpc>) 
 }
 
 export async function setAutoEnabled(input: RpcInput<typeof autoSetRpc>) {
-  const state = writeState({ enabled: input.enabled, updatedAt: Date.now() });
-  if (input.enabled) {
-    setTimeout(() => {
-      void tick();
-    }, 1_000);
-  }
-  return toStatus(state);
+  if (input.enabled) return changeMode("auto");
+  const current = readState();
+  if (current.mode !== "auto") return toStatus(current);
+  return changeMode("manual", false);
 }
 
-export async function setGuard(input: RpcInput<typeof guardSetRpc>) {
+async function changeMode(
+  mode: "manual" | "auto" | "loadbalance",
+  guardEnabled?: boolean,
+  pinnedAccount?: string | null,
+) {
   const currentState = readState();
+  const nextGuard = guardEnabled ?? currentState.guardEnabled;
   let nextPinned =
-    input.pinnedAccount !== undefined ? input.pinnedAccount : currentState.pinnedAccount;
-  if (input.enabled && !nextPinned) {
+    pinnedAccount !== undefined ? pinnedAccount : currentState.pinnedAccount;
+  const guardActive = mode === "auto" || (mode === "manual" && nextGuard);
+  const wasGuardActive =
+    currentState.mode === "auto" ||
+    (currentState.mode === "manual" && currentState.guardEnabled);
+  if (
+    guardActive &&
+    pinnedAccount === undefined &&
+    (!wasGuardActive || currentState.mode !== mode || !nextPinned)
+  ) {
     try {
       const info = await helper<CurrentEmailResult>(["current_email"], 15_000);
       if (info.current && (info.knownAccounts ?? []).includes(info.current)) {
@@ -403,17 +419,41 @@ export async function setGuard(input: RpcInput<typeof guardSetRpc>) {
     }
   }
   const state = writeState({
-    lockEnabled: input.enabled,
+    mode,
+    guardEnabled: nextGuard,
     pinnedAccount: nextPinned,
     updatedAt: Date.now(),
   });
-  if (input.enabled && nextPinned) {
+  logAuto(`mode changed: ${currentState.mode} -> ${mode}${mode === "manual" ? ` (guard ${nextGuard ? "on" : "off"})` : ""}`);
+  if (guardActive && nextPinned) {
     await helper(["sync_cc_switch", nextPinned], 15_000).catch(() => {});
   }
-  if (input.enabled) {
+  if (mode === "auto") {
+    setTimeout(() => {
+      void tick();
+    }, 1_000);
+  }
+  if (guardActive) {
     setTimeout(() => {
       void guardTick();
     }, 500);
   }
   return toStatus(state);
+}
+
+export async function setMode(input: RpcInput<typeof modeSetRpc>) {
+  return changeMode(input.mode, input.guardEnabled);
+}
+
+export async function setGuard(input: RpcInput<typeof guardSetRpc>) {
+  if (input.enabled) {
+    return changeMode("manual", true, input.pinnedAccount);
+  }
+  const currentState = readState();
+  if (currentState.mode === "auto") return toStatus(currentState);
+  return changeMode(
+    currentState.mode === "loadbalance" ? "manual" : currentState.mode,
+    false,
+    input.pinnedAccount,
+  );
 }

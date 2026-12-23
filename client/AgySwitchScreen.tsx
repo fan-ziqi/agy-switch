@@ -3,15 +3,14 @@ import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import {
   accountsListRpc,
   accountsRefreshRpc,
   accountsSwitchRpc,
   autoSetAccountRpc,
-  autoSetRpc,
   autoStatusRpc,
-  guardSetRpc,
+  modeSetRpc,
   sessionsBindRpc,
   sessionsListRpc,
   sessionsReloadRpc,
@@ -305,9 +304,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const resumeSessions = useRpc(sessionsResumeRpc);
   const bindSession = useRpc(sessionsBindRpc);
   const getAutoStatus = useRpc(autoStatusRpc);
-  const setAutoEnabled = useRpc(autoSetRpc);
+  const setMode = useRpc(modeSetRpc);
   const setAutoAccount = useRpc(autoSetAccountRpc);
-  const setGuard = useRpc(guardSetRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -345,10 +343,13 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     settings.status === "ready" ? settings.values.refreshIntervalMinutes : 60;
   const showClaudeUsage =
     settings.status === "ready" ? settings.values.showClaudeUsage : true;
-  const loadBalanceEnabled =
-    settings.status === "ready" ? settings.values.loadBalanceEnabled : false;
-  const loadBalanceAccounts =
-    settings.status === "ready" ? settings.values.loadBalanceAccounts : [];
+  const reloadPrompt =
+    settings.status === "ready" ? settings.values.reloadPrompt : "继续";
+  const mode = autoQuery.data?.mode ?? "manual";
+  const [promptDraft, setPromptDraft] = useState(reloadPrompt);
+  useEffect(() => {
+    setPromptDraft(reloadPrompt);
+  }, [reloadPrompt]);
   const saveInterval = (minutes: number) => {
     if (settings.status !== "ready" || settings.saving) return;
     void settings
@@ -375,52 +376,15 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         }
       });
   };
-  const saveLoadBalance = (patch: {
-    loadBalanceEnabled?: boolean;
-    loadBalanceAccounts?: string[];
-  }) => {
+  const persistReloadPrompt = (value: string) => {
     if (settings.status !== "ready" || settings.saving) return;
-    const nextEnabled = patch.loadBalanceEnabled ?? settings.values.loadBalanceEnabled;
-    let nextAccounts = patch.loadBalanceAccounts ?? settings.values.loadBalanceAccounts;
-    if (
-      nextEnabled &&
-      nextAccounts.length === 0 &&
-      patch.loadBalanceEnabled === true
-    ) {
-      nextAccounts = (accountsQuery.data?.accounts ?? []).map((account) => account.email);
-    }
+    const next = value.trim() || "继续";
+    if (next === settings.values.reloadPrompt) return;
     void settings
-      .save(
-        {
-          ...settings.values,
-          loadBalanceEnabled: nextEnabled,
-          loadBalanceAccounts: nextAccounts,
-        },
-        settings.revision,
-      )
+      .save({ ...settings.values, reloadPrompt: next }, settings.revision)
       .then((ok) => {
-        if (ok) {
-          toast.show(
-            nextEnabled
-              ? `已开启负载均衡（${nextAccounts.length} 个账号）`
-              : "已关闭负载均衡",
-            { variant: "success" },
-          );
-        } else {
-          toast.error(settings.saveError ?? "负载均衡设置保存失败");
-        }
+        if (!ok) toast.error(settings.saveError ?? "重载内容保存失败");
       });
-  };
-  const toggleLoadBalanceAccount = (email: string) => {
-    if (settings.status !== "ready" || settings.saving) return;
-    const key = email.toLowerCase();
-    const exists = settings.values.loadBalanceAccounts.some(
-      (item) => item.toLowerCase() === key,
-    );
-    const next = exists
-      ? settings.values.loadBalanceAccounts.filter((item) => item.toLowerCase() !== key)
-      : [...settings.values.loadBalanceAccounts, email];
-    saveLoadBalance({ loadBalanceAccounts: next });
   };
 
   const refreshMutation = useMutation({
@@ -493,7 +457,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         }
         try {
           for (let i = 0; i < resumeIds.length; i += 3) {
-            const outcome = await resumeSessions({ ids: resumeIds.slice(i, i + 3) });
+            const outcome = await resumeSessions({
+              ids: resumeIds.slice(i, i + 3),
+              prompt: reloadPrompt,
+            });
             resumed += outcome.resumed.length;
           }
         } catch {
@@ -523,40 +490,36 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     onError: (error) => toast.error(`切换失败：${String(error)}`),
   });
 
-  const autoMutation = useMutation({
-    mutationFn: (enabled: boolean) => setAutoEnabled({ enabled }),
+  const modeMutation = useMutation({
+    mutationFn: (input: {
+      mode: "manual" | "auto" | "loadbalance";
+      guardEnabled?: boolean;
+    }) => setMode(input),
     onSuccess: (data) => {
       queryClient.setQueryData(["agy-switch", "auto"], data);
-      toast.show(data.enabled ? "已开启自动切号" : "已关闭自动切号", { variant: "success" });
+      const labels: Record<string, string> = {
+        manual: "手动模式",
+        auto: "自动切号模式",
+        loadbalance: "负载均衡模式",
+      };
+      toast.show(`已切换到${labels[data.mode] ?? data.mode}`, { variant: "success" });
+      queryClient.invalidateQueries({ queryKey: ["agy-switch", "auto"] });
+      queryClient.invalidateQueries({ queryKey: ["agy-switch", "sessions"] });
     },
-    onError: (error) => toast.error(`切换失败：${String(error)}`),
+    onError: (error) => toast.error(`切换模式失败：${String(error)}`),
   });
 
-  const autoAccountMutation = useMutation({
+  const participationMutation = useMutation({
     mutationFn: (input: { email: string; enabled: boolean }) => setAutoAccount(input),
     onSuccess: (data) => {
       queryClient.setQueryData(["agy-switch", "auto"], data);
-      toast.show("自动切号候选已更新", { variant: "success" });
+      toast.show("账号参与状态已更新", { variant: "success" });
     },
     onError: (error) => toast.error(`更新失败：${String(error)}`),
   });
 
-  const guardMutation = useMutation({
-    mutationFn: (input: { enabled: boolean; pinnedAccount?: string | null }) => setGuard(input),
-    onSuccess: (data) => {
-      queryClient.setQueryData(["agy-switch", "auto"], data);
-      toast.show(
-        data.lockEnabled
-          ? `已开启账号锁定${data.pinnedAccount ? `（${data.pinnedAccount}）` : ""}`
-          : "已关闭账号锁定",
-        { variant: "success" },
-      );
-    },
-    onError: (error) => toast.error(`更新锁定失败：${String(error)}`),
-  });
-
   const reloadMutation = useMutation({
-    mutationFn: async (payload: { ids: string[]; resume: boolean }) => {
+    mutationFn: async (payload: { ids: string[]; resume: boolean; prompt: string }) => {
       const aggregate = {
         reloaded: [] as string[],
         failed: [] as Array<{ id: string; error: string }>,
@@ -569,6 +532,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
           const outcome = await reloadSessions({
             ids: payload.ids.slice(i, i + 2),
             resume: payload.resume,
+            prompt: payload.prompt,
           });
           aggregate.reloaded.push(...outcome.reloaded);
           aggregate.failed.push(...outcome.failed);
@@ -1016,6 +980,19 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       },
       bottomCount: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" as const },
       resumeToggle: { color: theme.colors.foregroundMuted, fontSize: 11, marginTop: 1 },
+      resumeInput: {
+        minWidth: 80,
+        maxWidth: 260,
+        flexGrow: 1,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 7,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        backgroundColor: theme.colors.surface2,
+        color: theme.colors.foreground,
+        fontSize: 11,
+      },
       primary: {
         backgroundColor: theme.colors.accent,
         borderRadius: 9,
@@ -1038,9 +1015,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     if (b.email === current) return 1;
     return a.email.localeCompare(b.email);
   });
-  const loadBalanceSelected = new Set(
-    loadBalanceAccounts.map((email) => email.toLowerCase()),
-  );
   const excludedEmails = useMemo(
     () => new Set(disabledAccounts.map((email) => email.toLowerCase())),
     [disabledAccounts],
@@ -1085,6 +1059,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   }, [params.bindAgentId, showClosed, sessionsQuery.data]);
 
   const lockEnabled = autoQuery.data?.lockEnabled !== false;
+  const guardEnabled = autoQuery.data?.guardEnabled === true;
   const pinnedAccount = autoQuery.data?.pinnedAccount ?? null;
   const lastGuardRestore = autoQuery.data?.lastGuardRestore ?? null;
   const targetAccount = pinnedAccount ?? current;
@@ -1092,6 +1067,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     (proc) => proc.email !== null && targetAccount !== null && proc.email !== targetAccount,
   );
   const busy =
+    modeMutation.isPending ||
     refreshMutation.isPending ||
     switchMutation.isPending ||
     reloadMutation.isPending ||
@@ -1112,8 +1088,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       : status === "idle"
         ? theme.colors.statusWarning
         : theme.colors.foregroundMuted;
-
-  const autoEnabled = autoQuery.data?.enabled === true;
 
   return (
     <View style={styles.screen}>
@@ -1172,74 +1146,73 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
           <View style={styles.controlBar}>
             <View style={styles.controlItem}>
               <Icon
-                name="ShieldCheck"
+                name="SlidersHorizontal"
                 size={14}
-                color={lockEnabled ? theme.colors.accent : theme.colors.foregroundMuted}
+                color={theme.colors.accent}
               />
-              <Text style={styles.controlLabel}>锁定守护</Text>
-              <Toggle
-                checked={lockEnabled}
-                disabled={guardMutation.isPending}
-                onChange={() =>
-                  guardMutation.mutate({
-                    enabled: !lockEnabled,
-                    pinnedAccount: !lockEnabled ? (current ?? pinnedAccount) : undefined,
-                  })
-                }
-                onColor={theme.colors.accent}
-                offColor={theme.colors.surface2}
-                knobOn={theme.colors.accentForeground}
-                knobOff={theme.colors.foregroundMuted}
-                width={32}
-                height={17}
-              />
+              <Text style={styles.controlLabel}>模式</Text>
+              <View style={styles.segment}>
+                {(
+                  [
+                    ["manual", "手动"],
+                    ["auto", "自动切号"],
+                    ["loadbalance", "负载均衡"],
+                  ] as const
+                ).map(([value, label]) => {
+                  const active = mode === value;
+                  return (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={`切换到${label}模式`}
+                      disabled={modeMutation.isPending}
+                      onPress={() => {
+                        if (active) return;
+                        modeMutation.mutate({ mode: value });
+                      }}
+                      style={[styles.segmentItem, active ? styles.segmentItemActive : null]}
+                    >
+                      <Text
+                        style={[styles.segmentText, active ? styles.segmentTextActive : null]}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
 
-            <View style={styles.controlDivider} />
-
-            <View style={styles.controlItem}>
-              <Icon
-                name="Scale"
-                size={14}
-                color={loadBalanceEnabled ? theme.colors.accent : theme.colors.foregroundMuted}
-              />
-              <Text style={styles.controlLabel}>负载均衡</Text>
-              <Toggle
-                checked={loadBalanceEnabled}
-                disabled={settings.status !== "ready" || settings.saving}
-                onChange={() =>
-                  saveLoadBalance({ loadBalanceEnabled: !loadBalanceEnabled })
-                }
-                onColor={theme.colors.accent}
-                offColor={theme.colors.surface2}
-                knobOn={theme.colors.accentForeground}
-                knobOff={theme.colors.foregroundMuted}
-                width={32}
-                height={17}
-              />
-            </View>
-
-            <View style={styles.controlDivider} />
-
-            <View style={styles.controlItem}>
-              <Icon
-                name="Zap"
-                size={14}
-                color={autoEnabled ? theme.colors.accent : theme.colors.foregroundMuted}
-              />
-              <Text style={styles.controlLabel}>自动切号</Text>
-              <Toggle
-                checked={autoEnabled}
-                disabled={autoMutation.isPending}
-                onChange={() => autoMutation.mutate(!autoEnabled)}
-                onColor={theme.colors.accent}
-                offColor={theme.colors.surface2}
-                knobOn={theme.colors.accentForeground}
-                knobOff={theme.colors.foregroundMuted}
-                width={32}
-                height={17}
-              />
-            </View>
+            {mode === "manual" ? (
+              <>
+                <View style={styles.controlDivider} />
+                <View style={styles.controlItem}>
+                  <Icon
+                    name="ShieldCheck"
+                    size={14}
+                    color={guardEnabled ? theme.colors.accent : theme.colors.foregroundMuted}
+                  />
+                  <Text style={styles.controlLabel}>锁定当前账号</Text>
+                  <Toggle
+                    checked={guardEnabled}
+                    disabled={modeMutation.isPending}
+                    onChange={() =>
+                      modeMutation.mutate({
+                        mode: "manual",
+                        guardEnabled: !guardEnabled,
+                      })
+                    }
+                    onColor={theme.colors.accent}
+                    offColor={theme.colors.surface2}
+                    knobOn={theme.colors.accentForeground}
+                    knobOff={theme.colors.foregroundMuted}
+                    width={32}
+                    height={17}
+                  />
+                </View>
+              </>
+            ) : null}
 
             <View style={styles.controlDivider} />
 
@@ -1280,71 +1253,57 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             </Pressable>
           </View>
 
-          {loadBalanceEnabled ? (
-            <View style={styles.controlBar}>
-              <Text style={styles.controlLabel}>均衡账号</Text>
-              {ordered.map((account) => {
-                const active = loadBalanceSelected.has(account.email.toLowerCase());
-                return (
-                  <Pressable
-                    key={account.email}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: active }}
-                    accessibilityLabel={`${active ? "取消" : "选择"}负载均衡账号 ${account.email}`}
-                    disabled={settings.status !== "ready" || settings.saving}
-                    onPress={() => toggleLoadBalanceAccount(account.email)}
-                    style={[
-                      styles.pill,
-                      active ? styles.pillActive : null,
-                      { opacity: settings.saving ? 0.5 : 1 },
-                    ]}
-                  >
-                    <Text
-                      style={[styles.pillText, active ? styles.pillTextActive : null]}
-                      numberOfLines={1}
-                    >
-                      {account.email.split("@")[0]}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-              <Text style={styles.faint}>
-                已选 {loadBalanceAccounts.length}/{ordered.length}
-                {loadBalanceEnabled && loadBalanceAccounts.length === 0
-                  ? " · 请至少选择一个账号"
-                  : ""}
-              </Text>
-            </View>
-          ) : null}
+          <Text style={styles.faint}>
+            {mode === "manual"
+              ? "手动模式：自己切换全局账号，可用“锁定当前账号”防止外部 agy 覆写 keyring。"
+              : mode === "auto"
+                ? "自动切号模式：每分钟检查全局账号额度，过低时自动切换；锁定守护自动生效。"
+                : "负载均衡模式：新建 Antigravity Agent/子 Agent 时，在选中账号间自动分配并固定绑定。"}
+          </Text>
 
           {showControlInfo ? (
             <View style={styles.controlInfo}>
-              <Text style={styles.faint}>
-                锁定守护：每 30 秒检查 Keyring，防旧 agy 覆写并清理旧账号空闲会话
-                {lockEnabled && pinnedAccount ? ` · 固定 ${pinnedAccount}` : ""}
-              </Text>
-              {lastGuardRestore ? (
-                <Text style={[styles.faint, { color: theme.colors.statusWarning }]}>
-                  最近恢复 {lastGuardRestore.overwrittenBy ?? "?"} →{" "}
-                  {lastGuardRestore.restoredTo} · {fmtAgo(lastGuardRestore.at)}
+              {mode === "manual" ? (
+                <>
+                  <Text style={styles.faint}>
+                    手动模式：全局账号由你手动切换
+                    {guardEnabled ? "，并锁定在当前账号" : "，不自动锁定"}
+                    {guardEnabled && pinnedAccount ? ` · 固定 ${pinnedAccount}` : ""}
+                  </Text>
+                  {guardEnabled && lastGuardRestore ? (
+                    <Text style={[styles.faint, { color: theme.colors.statusWarning }]}>
+                      最近恢复 {lastGuardRestore.overwrittenBy ?? "?"} →{" "}
+                      {lastGuardRestore.restoredTo} · {fmtAgo(lastGuardRestore.at)}
+                    </Text>
+                  ) : null}
+                </>
+              ) : mode === "auto" ? (
+                <>
+                  <Text style={styles.faint}>
+                    自动切号：每分钟检查额度与本地报错，额度低自动切换全局账号并锁定目标
+                    {excludedCount > 0 ? ` · 已排除 ${excludedCount} 个候选` : ""}
+                  </Text>
+                  <Text style={styles.faint}>
+                    {autoQuery.data?.lastSwitch
+                      ? `最近切换 ${autoQuery.data.lastSwitch.from ?? "?"} → ${autoQuery.data.lastSwitch.to} · ${fmtAgo(autoQuery.data.lastSwitch.at)}`
+                      : autoQuery.data?.lastEvent ?? "自动切号尚未触发"}
+                  </Text>
+                  {lastGuardRestore ? (
+                    <Text style={[styles.faint, { color: theme.colors.statusWarning }]}>
+                      最近恢复 {lastGuardRestore.overwrittenBy ?? "?"} →{" "}
+                      {lastGuardRestore.restoredTo} · {fmtAgo(lastGuardRestore.at)}
+                    </Text>
+                  ) : null}
+                </>
+              ) : (
+                <Text style={styles.faint}>
+                  负载均衡：创建 Antigravity Agent/子 Agent 时，按模型额度和当前会话负载在选中账号间自动分配；Antigravity 原生子 Agent 继承父账号。会话固定绑定仍可随时手动覆盖。
                 </Text>
-              ) : null}
-              <Text style={styles.faint}>
-                自动切号：每分钟检查额度与本地报错，额度低才探测并切换
-                {excludedCount > 0 ? ` · 已排除 ${excludedCount} 个` : ""}
-              </Text>
-              <Text style={styles.faint}>
-                负载均衡：创建 Antigravity agent/subagent 时，按模型额度与当前会话负载在选中账号间自动分配；Antigravity 原生子 Agent 继承父账号
-              </Text>
-              <Text style={styles.faint}>
-                {autoQuery.data?.lastSwitch
-                  ? `最近切换 ${autoQuery.data.lastSwitch.from ?? "?"} → ${autoQuery.data.lastSwitch.to} · ${fmtAgo(autoQuery.data.lastSwitch.at)}`
-                  : autoQuery.data?.lastEvent ?? "自动切号尚未触发"}
-              </Text>
+              )}
             </View>
           ) : null}
 
-          {conflictingExternals.length > 0 ? (
+          {mode !== "loadbalance" && conflictingExternals.length > 0 ? (
             <View style={styles.warnBox}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Icon name="TriangleAlert" size={14} color={theme.colors.statusWarning} />
@@ -1379,7 +1338,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 <View style={styles.accountStack}>
                   {ordered.map((account) => {
                 const isCurrent = account.email === current;
-                const autoAllowed = !excludedEmails.has(account.email.toLowerCase());
+                const participating = !excludedEmails.has(account.email.toLowerCase());
                 const boundCount = boundCountByEmail.get(account.email) ?? 0;
                 return (
                   <View key={account.email} style={styles.card}>
@@ -1416,16 +1375,16 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         </Text>
                       </View>
                       <View style={styles.cardActions}>
-                        {!isCurrent ? (
+                        {mode !== "manual" ? (
                           <View style={styles.autoInline}>
-                            <Text style={styles.autoMiniLabel}>自动</Text>
+                            <Text style={styles.autoMiniLabel}>参与</Text>
                             <Toggle
-                              checked={autoAllowed}
-                              disabled={autoAccountMutation.isPending}
+                              checked={participating}
+                              disabled={participationMutation.isPending}
                               onChange={() =>
-                                autoAccountMutation.mutate({
+                                participationMutation.mutate({
                                   email: account.email,
-                                  enabled: !autoAllowed,
+                                  enabled: !participating,
                                 })
                               }
                               onColor={theme.colors.accent}
@@ -1446,7 +1405,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                           onPress={() => refreshMutation.mutate(account.email)}
                           size={26}
                         />
-                        {!isCurrent ? (
+                        {!isCurrent && mode !== "loadbalance" ? (
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`切换到 ${account.email}`}
@@ -1826,34 +1785,67 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         </View>
       </ScrollView>
 
-      <View style={styles.bottomBar}>
-        <View style={styles.bottomInner}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.bottomCount}>{selected.size} 个已选</Text>
+      {selected.size > 0 ? (
+        <View style={styles.bottomBar}>
+          <View style={styles.bottomInner}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={styles.bottomCount}>{selected.size} 个已选</Text>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                }}
+              >
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: resume }}
+                  accessibilityLabel="重载后发送内容"
+                  onPress={() => setResume((value) => !value)}
+                >
+                  <Text style={styles.resumeToggle}>
+                    {resume ? "☑" : "☐"} 重载后发送
+                  </Text>
+                </Pressable>
+                {resume ? (
+                  <TextInput
+                    accessibilityLabel="重载后发送的自定义内容"
+                    value={promptDraft}
+                    onChangeText={setPromptDraft}
+                    onBlur={() => persistReloadPrompt(promptDraft)}
+                    placeholder="继续"
+                    placeholderTextColor={theme.colors.foregroundMuted}
+                    style={styles.resumeInput}
+                  />
+                ) : null}
+              </View>
+            </View>
             <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: resume }}
-              accessibilityLabel="重载后发送继续"
-              onPress={() => setResume((value) => !value)}
+              accessibilityRole="button"
+              accessibilityLabel="重载选中的会话"
+              disabled={busy || selected.size === 0}
+              onPress={() => {
+                persistReloadPrompt(promptDraft);
+                reloadMutation.mutate({
+                  ids: Array.from(selected),
+                  resume,
+                  prompt: promptDraft.trim() || "继续",
+                });
+              }}
+              style={({ pressed }) => [
+                styles.primary,
+                busy || selected.size === 0 ? styles.primaryDisabled : null,
+                pressed ? { opacity: 0.8 } : null,
+              ]}
             >
-              <Text style={styles.resumeToggle}>{resume ? "☑" : "☐"} 发送“继续”</Text>
+              <Text style={styles.primaryText}>
+                {reloadMutation.isPending ? "重载中…" : "重载"}
+              </Text>
             </Pressable>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="重载选中的会话"
-            disabled={busy || selected.size === 0}
-            onPress={() => reloadMutation.mutate({ ids: Array.from(selected), resume })}
-            style={({ pressed }) => [
-              styles.primary,
-              busy || selected.size === 0 ? styles.primaryDisabled : null,
-              pressed ? { opacity: 0.8 } : null,
-            ]}
-          >
-            <Text style={styles.primaryText}>{reloadMutation.isPending ? "重载中…" : "重载"}</Text>
-          </Pressable>
         </View>
-      </View>
+      ) : null}
     </View>
   );
 }
