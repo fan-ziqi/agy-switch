@@ -2,8 +2,8 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PanResponder, Pressable, Text, TextInput, View } from "react-native";
 import {
   accountTuningSetRpc,
   accountsListRpc,
@@ -98,14 +98,14 @@ function QuotaTile({
   reset,
   disabled,
   theme,
-  columns = 2,
+  compact,
 }: {
   label: string;
   value: number | null;
   reset: number | null;
   disabled: boolean;
   theme: PluginScreenProps["theme"];
-  columns?: number;
+  compact?: boolean;
 }) {
   const expired = !disabled && reset !== null && reset <= Date.now();
   const empty = !disabled && !expired && value !== null && value <= 0;
@@ -127,15 +127,21 @@ function QuotaTile({
   return (
     <View
       style={{
-        flexBasis: columns >= 4 ? "22%" : "47%",
+        flexBasis: 0,
         flexGrow: 1,
-        minWidth: columns >= 4 ? 88 : 130,
-        gap: 4,
+        flexShrink: 1,
+        minWidth: 0,
+        gap: compact ? 3 : 4,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 2 }}>
         <Text
-          style={{ color: theme.colors.foregroundMuted, fontSize: 10, fontWeight: "500" }}
+          style={{
+            flexShrink: 1,
+            color: theme.colors.foregroundMuted,
+            fontSize: compact ? 9 : 10,
+            fontWeight: "500",
+          }}
           numberOfLines={1}
         >
           {label}
@@ -143,7 +149,7 @@ function QuotaTile({
         <Text
           style={{
             color,
-            fontSize: 12,
+            fontSize: compact ? 11 : 12,
             fontWeight: "600",
             fontVariant: ["tabular-nums"],
           }}
@@ -158,11 +164,59 @@ function QuotaTile({
         height={4}
       />
       <Text
-        style={{ color: theme.colors.foregroundMuted, fontSize: 9.5 }}
+        style={{ color: theme.colors.foregroundMuted, fontSize: compact ? 8.5 : 9.5 }}
         numberOfLines={1}
       >
         {hint}
       </Text>
+    </View>
+  );
+}
+
+function AccountDragHandle({
+  disabled,
+  theme,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  label,
+}: {
+  disabled?: boolean;
+  theme: PluginScreenProps["theme"];
+  onDragStart: () => void;
+  onDragMove: (dy: number) => void;
+  onDragEnd: (dy: number) => void;
+  label: string;
+}) {
+  const callbacks = useRef({ onDragStart, onDragMove, onDragEnd });
+  callbacks.current = { onDragStart, onDragMove, onDragEnd };
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => !disabled,
+        onMoveShouldSetPanResponder: () => !disabled,
+        onPanResponderGrant: () => callbacks.current.onDragStart(),
+        onPanResponderMove: (_event, gesture) => callbacks.current.onDragMove(gesture.dy),
+        onPanResponderRelease: (_event, gesture) => callbacks.current.onDragEnd(gesture.dy),
+        onPanResponderTerminate: (_event, gesture) => callbacks.current.onDragEnd(gesture.dy),
+        onPanResponderTerminationRequest: () => false,
+      }),
+    [disabled],
+  );
+  return (
+    <View
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      {...responder.panHandlers}
+      style={{
+        width: 24,
+        height: 32,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: disabled ? 0.4 : 1,
+      }}
+    >
+      <Icon name="GripVertical" size={15} color={theme.colors.foregroundMuted} />
     </View>
   );
 }
@@ -442,6 +496,12 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const [showControlInfo, setShowControlInfo] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [resume, setResume] = useState(true);
+  const [draggingAccount, setDraggingAccount] = useState<{
+    email: string;
+    dy: number;
+  } | null>(null);
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
+  const cardLayoutsRef = useRef<Record<string, { y: number; height: number }>>({});
   const [bindingSessionId, setBindingSessionId] = useState<string | null>(
     params.bindAgentId ?? null,
   );
@@ -474,11 +534,17 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     settings.status === "ready" ? settings.values.showClaudeUsage : true;
   const reloadPrompt =
     settings.status === "ready" ? settings.values.reloadPrompt : "继续";
+  const accountOrderSetting =
+    settings.status === "ready" ? settings.values.accountOrder : [];
   const mode = autoQuery.data?.mode ?? "manual";
   const [promptDraft, setPromptDraft] = useState(reloadPrompt);
   useEffect(() => {
     setPromptDraft(reloadPrompt);
   }, [reloadPrompt]);
+  const accountOrderKey = accountOrderSetting.join("|");
+  useEffect(() => {
+    setDragOrder(null);
+  }, [accountOrderKey]);
   const saveInterval = (minutes: number) => {
     if (settings.status !== "ready" || settings.saving) return;
     void settings
@@ -513,6 +579,18 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       .save({ ...settings.values, reloadPrompt: next }, settings.revision)
       .then((ok) => {
         if (!ok) toast.error(settings.saveError ?? "重载内容保存失败");
+      });
+  };
+  const saveAccountOrder = (emails: string[]) => {
+    setDragOrder(emails);
+    if (settings.status !== "ready") return;
+    void settings
+      .save({ ...settings.values, accountOrder: emails }, settings.revision)
+      .then((ok) => {
+        if (!ok) {
+          setDragOrder(null);
+          toast.error(settings.saveError ?? "账号排序保存失败");
+        }
       });
   };
 
@@ -965,8 +1043,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       statChipTextActive: { color: theme.colors.accentForeground },
       quotaGrid: {
         flexDirection: "row" as const,
-        flexWrap: "wrap" as const,
-        gap: 8,
+        flexWrap: "nowrap" as const,
+        alignItems: "stretch" as const,
+        gap: layout.compact ? 5 : 8,
       },
       cardHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 },
       cardActions: {
@@ -1164,7 +1243,16 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const current = accountsQuery.data?.current ?? null;
   const lastProbe = accountsQuery.data?.lastProbe ?? null;
   const disabledAccounts = autoQuery.data?.disabledAccounts ?? [];
+  const effectiveAccountOrder = dragOrder ?? accountOrderSetting;
+  const orderIndex = new Map(
+    effectiveAccountOrder.map((email, index) => [email.toLowerCase(), index]),
+  );
   const ordered = [...accounts].sort((a, b) => {
+    const ai = orderIndex.get(a.email.toLowerCase());
+    const bi = orderIndex.get(b.email.toLowerCase());
+    if (ai !== undefined && bi !== undefined) return ai - bi;
+    if (ai !== undefined) return -1;
+    if (bi !== undefined) return 1;
     if (a.email === current) return -1;
     if (b.email === current) return 1;
     return a.email.localeCompare(b.email);
@@ -1271,6 +1359,40 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const toggleSessionFilter = (value: string) => {
     setSessionFilter((current) => (current === value ? "all" : value));
   };
+  const startAccountDrag = (email: string) => {
+    setDraggingAccount({ email, dy: 0 });
+  };
+  const moveAccountDrag = (dy: number) => {
+    setDraggingAccount((current) => (current ? { ...current, dy } : current));
+  };
+  const finishAccountDrag = (dy: number) => {
+    const active = draggingAccount;
+    setDraggingAccount(null);
+    if (!active) return;
+    const fromIndex = ordered.findIndex((account) => account.email === active.email);
+    if (fromIndex < 0) return;
+    const layout = cardLayoutsRef.current[active.email];
+    let targetIndex = fromIndex;
+    if (layout) {
+      const draggedCenter = layout.y + layout.height / 2 + dy;
+      let bestDistance = Infinity;
+      ordered.forEach((account, index) => {
+        const otherLayout = cardLayoutsRef.current[account.email];
+        if (!otherLayout) return;
+        const center = otherLayout.y + otherLayout.height / 2;
+        const distance = Math.abs(draggedCenter - center);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          targetIndex = index;
+        }
+      });
+    }
+    if (targetIndex === fromIndex) return;
+    const emails = ordered.map((account) => account.email);
+    const [moved] = emails.splice(fromIndex, 1);
+    emails.splice(targetIndex, 0, moved);
+    saveAccountOrder(emails);
+  };
 
   const statusTone = (status: string) =>
     status === "running"
@@ -1281,7 +1403,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        scrollEnabled={!draggingAccount}
+      >
         <View style={styles.inner}>
           <View style={styles.header}>
             <View style={{ flex: 1, gap: 5 }}>
@@ -1530,9 +1655,37 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 const isCurrent = account.email === current;
                 const participating = !excludedEmails.has(account.email.toLowerCase());
                 const boundCount = boundCountByEmail.get(account.email) ?? 0;
+                const isDragging = draggingAccount?.email === account.email;
                 return (
-                  <View key={account.email} style={styles.card}>
+                  <View
+                    key={account.email}
+                    onLayout={(event) => {
+                      cardLayoutsRef.current[account.email] = {
+                        y: event.nativeEvent.layout.y,
+                        height: event.nativeEvent.layout.height,
+                      };
+                    }}
+                    style={[
+                      styles.card,
+                      isDragging
+                        ? {
+                            transform: [{ translateY: draggingAccount.dy }],
+                            zIndex: 20,
+                            opacity: 0.92,
+                            borderColor: theme.colors.accent,
+                          }
+                        : null,
+                    ]}
+                  >
                     <View style={styles.cardHeader}>
+                      <AccountDragHandle
+                        disabled={settings.status !== "ready" || settings.saving}
+                        theme={theme}
+                        label={`拖拽排序 ${account.email}`}
+                        onDragStart={() => startAccountDrag(account.email)}
+                        onDragMove={moveAccountDrag}
+                        onDragEnd={finishAccountDrag}
+                      />
                       <View style={styles.avatar}>
                         <Text style={styles.avatarText}>{initialOf(account.email)}</Text>
                       </View>
@@ -1630,7 +1783,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         reset={account.fiveReset}
                         disabled={account.fiveDisabled}
                         theme={theme}
-                        columns={showClaudeUsage ? 4 : 2}
+                        compact={layout.compact}
                       />
                       <QuotaTile
                         label="Gemini 周"
@@ -1638,7 +1791,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         reset={account.weeklyReset}
                         disabled={account.weeklyDisabled}
                         theme={theme}
-                        columns={showClaudeUsage ? 4 : 2}
+                        compact={layout.compact}
                       />
                       {showClaudeUsage ? (
                         <>
@@ -1648,7 +1801,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             reset={account.thirdFiveReset}
                             disabled={account.thirdFiveDisabled}
                             theme={theme}
-                            columns={4}
+                            compact={layout.compact}
                           />
                           <QuotaTile
                             label="Claude/GPT 周"
@@ -1656,7 +1809,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             reset={account.thirdWeeklyReset}
                             disabled={account.thirdWeeklyDisabled}
                             theme={theme}
-                            columns={4}
+                            compact={layout.compact}
                           />
                         </>
                       ) : null}

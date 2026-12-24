@@ -11,6 +11,7 @@ export const agySettings = defineSettings({
     showClaudeUsage: z.boolean().default(true),
     reloadPrompt: z.string().default("继续"),
     loadBalanceAccounts: z.array(z.string()).default([]),
+    accountOrder: z.array(z.string()).default([]),
   }),
 });
 
