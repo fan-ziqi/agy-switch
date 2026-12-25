@@ -1571,14 +1571,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             </Pressable>
           </View>
 
-          <Text style={styles.faint}>
-            {mode === "manual"
-              ? "手动模式：自己切换全局账号，可用“锁定当前账号”防止外部 agy 覆写 keyring。"
-              : mode === "auto"
-                ? "自动切号模式：每分钟检查全局账号额度，过低时自动切换；锁定守护自动生效。"
-                : "负载均衡模式：新建 Antigravity Agent/子 Agent 时，在选中账号间自动分配并固定绑定。"}
-          </Text>
-
           {showControlInfo ? (
             <View style={styles.controlInfo}>
               {mode === "manual" ? (
