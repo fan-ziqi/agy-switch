@@ -96,7 +96,6 @@ type AccountsPayload = {
     multiplier: number;
     weeklyReserve: number;
     priority: number;
-    multiplierSource: "auto" | "manual";
     planTier: string | null;
   }>;
 };
@@ -839,7 +838,13 @@ export async function refreshAccounts(input: RpcInput<typeof accountsRefreshRpc>
     const key = email.trim().toLowerCase();
     const current = readState();
     const knownPlan = current.accountPlans[key];
-    if (knownPlan && Date.now() - knownPlan.at < PLAN_PROBE_TTL_MS) continue;
+    if (
+      !input.refreshPlan &&
+      knownPlan &&
+      Date.now() - knownPlan.at < PLAN_PROBE_TTL_MS
+    ) {
+      continue;
+    }
     try {
       const detected = await helper<{
         ok: boolean;
@@ -851,10 +856,12 @@ export async function refreshAccounts(input: RpcInput<typeof accountsRefreshRpc>
         const before = getAccountTuning(readState(), email).multiplier;
         const afterState = setDetectedPlan(email, detected.tier, detected.multiplier);
         const after = getAccountTuning(afterState, email).multiplier;
-        logAuto(
-          `plan detected: ${email} ${detected.tier} -> ${after}x` +
-            (before !== after ? ` (was ${before}x)` : ""),
-        );
+        if (before !== after || knownPlan?.tier !== detected.tier) {
+          logAuto(
+            `plan detected: ${email} ${detected.tier} -> ${after}x` +
+              (before !== after ? ` (was ${before}x)` : ""),
+          );
+        }
       } else if (!detected.ok) {
         logAuto(`plan probe failed for ${email}: ${detected.error ?? "unknown"}`);
       }
@@ -877,7 +884,6 @@ function decorateAccounts(payload: AccountsPayload): AccountsPayload {
         multiplier: tuning.multiplier,
         weeklyReserve: tuning.weeklyReserve,
         priority: tuning.priority,
-        multiplierSource: tuning.multiplierSource,
         planTier: plan?.tier ?? null,
       };
     }),
@@ -889,7 +895,6 @@ export async function setAccountTuningConfig(
 ) {
   const email = input.email.trim().toLowerCase();
   const state = writeAccountTuning(email, {
-    multiplier: input.multiplier,
     weeklyReserve: input.weeklyReserve,
     priority: input.priority,
   });
@@ -900,7 +905,6 @@ export async function setAccountTuningConfig(
   return {
     ok: true,
     email,
-    multiplier: tuning.multiplier,
     weeklyReserve: tuning.weeklyReserve,
     priority: tuning.priority,
   };

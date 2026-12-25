@@ -14,12 +14,10 @@ export type GuardRestore = {
 
 export type PluginMode = "manual" | "auto" | "loadbalance";
 export type BindingSource = "manual" | "loadbalance";
-export type MultiplierSource = "auto" | "manual";
 export type AccountTuning = {
   multiplier: number;
   weeklyReserve: number;
   priority: number;
-  multiplierSource: MultiplierSource;
 };
 export type AccountPlan = {
   tier: string;
@@ -101,7 +99,6 @@ function sanitizeAccountTuning(value: unknown): Record<string, AccountTuning> {
       multiplier?: unknown;
       weeklyReserve?: unknown;
       priority?: unknown;
-      multiplierSource?: unknown;
     };
     const multiplierRaw = Number(tuning.multiplier);
     const reserveRaw = Number(tuning.weeklyReserve);
@@ -113,12 +110,8 @@ function sanitizeAccountTuning(value: unknown): Record<string, AccountTuning> {
       : 0;
     const priority =
       Number.isFinite(priorityRaw) && priorityRaw > 0 ? priorityRaw : 1;
-    const multiplierSource =
-      (rawTuning as { multiplierSource?: unknown }).multiplierSource === "manual"
-        ? "manual"
-        : "auto";
     if (multiplier === 1 && weeklyReserve === 0 && priority === 1) continue;
-    out[email] = { multiplier, weeklyReserve, priority, multiplierSource };
+    out[email] = { multiplier, weeklyReserve, priority };
   }
   return out;
 }
@@ -340,31 +333,25 @@ export function getAccountTuning(state: AutoState, email: string): AccountTuning
       multiplier: 1,
       weeklyReserve: 0,
       priority: 1,
-      multiplierSource: "auto",
     }
   );
 }
 
 export function setAccountTuning(
   email: string,
-  patch: Partial<AccountTuning>,
+  patch: Partial<Pick<AccountTuning, "weeklyReserve" | "priority">>,
 ): AutoState {
   const key = normalizeEmail(email);
   if (!key) return readState();
   const current = readState();
   const previous = getAccountTuning(current, key);
   const nextTuning: AccountTuning = {
-    multiplier:
-      patch.multiplier !== undefined ? patch.multiplier : previous.multiplier,
+    multiplier: previous.multiplier,
     weeklyReserve:
       patch.weeklyReserve !== undefined
         ? patch.weeklyReserve
         : previous.weeklyReserve,
     priority: patch.priority !== undefined ? patch.priority : previous.priority,
-    multiplierSource:
-      patch.multiplier !== undefined
-        ? (patch.multiplierSource ?? "manual")
-        : previous.multiplierSource,
   };
   const next = { ...current.accountTuning };
   if (
@@ -393,12 +380,11 @@ export function setDetectedPlan(
   };
   const tuning = getAccountTuning(current, key);
   const tuningMap = { ...current.accountTuning };
-  if (tuning.multiplierSource !== "manual" && multiplier !== null) {
+  if (multiplier !== null) {
     const nextTuning: AccountTuning = {
       multiplier,
       weeklyReserve: tuning.weeklyReserve,
       priority: tuning.priority,
-      multiplierSource: "auto",
     };
     if (
       nextTuning.multiplier === 1 &&

@@ -33,7 +33,7 @@ async function refreshAll() {
     let ok = 0;
     for (const account of snapshot.accounts) {
       try {
-        await refreshAccounts({ email: account.email });
+        await refreshAccounts({ email: account.email, refreshPlan: false });
         ok += 1;
       } catch (error) {
         log(`refresh ${account.email} failed: ${String(error)}`);
