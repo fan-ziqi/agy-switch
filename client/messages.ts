@@ -108,6 +108,11 @@ const en = {
     "switchA11y": "Switch to {{email}}",
     "switch": "Switch",
     "loadFailed": "Failed to load accounts: {{error}}",
+    "importCurrent": "Import current",
+    "importCurrentA11y": "Import the currently signed-in agy account",
+    "imported": "Imported {{account}}",
+    "importUpdated": "Updated {{account}}",
+    "importFailed": "Import failed: {{error}}",
     "tuning": {
       "weeklyReserve": "Weekly reserve",
       "weeklyReserveA11y": "{{email}} weekly quota reserve",
@@ -335,6 +340,11 @@ const zhCN = {
     "switchA11y": "切换到 {{email}}",
     "switch": "切换",
     "loadFailed": "读取账号失败：{{error}}",
+    "importCurrent": "导入当前",
+    "importCurrentA11y": "导入当前登录的 agy 账号",
+    "imported": "已导入 {{account}}",
+    "importUpdated": "已更新 {{account}}",
+    "importFailed": "导入失败：{{error}}",
     "tuning": {
       "weeklyReserve": "周保留线",
       "weeklyReserveA11y": "{{email}} 周额度保留线",

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { localActiveAgents, localAgentModel, prepareBoundSessionOpen } from "./agy";
+import { readAccountsDocument, type StoredAccount } from "./accounts-store";
 import {
   selectBalancedAccount,
   type QuotaWindow,
@@ -18,7 +19,6 @@ import {
 
 export const LOAD_BALANCE_MODEL_META = "agy.loadBalanceModel";
 
-const ACCOUNTS_PATH = path.join(os.homedir(), ".cc-switch", "agy_accounts.json");
 const QUOTA_PATH = path.join(
   os.homedir(),
   ".local",
@@ -33,16 +33,6 @@ type RawTier = {
   name?: unknown;
   utilization?: unknown;
   resetsAt?: unknown;
-};
-
-type RawAccount = {
-  email?: unknown;
-  requires_reauth?: unknown;
-  credential?: {
-    id_token_email?: unknown;
-    token?: { refresh_token?: unknown } | null;
-  } | null;
-  last_quota?: { tiers?: RawTier[] } | null;
 };
 
 type CacheAccount = {
@@ -130,12 +120,12 @@ function windowFrom(
 }
 
 function loadSelectorAccounts(): SelectorAccount[] {
-  const raw = readJson<{ accounts?: Record<string, RawAccount> }>(ACCOUNTS_PATH, {});
+  const raw = readAccountsDocument();
   const cache = readJson<{ accounts?: Record<string, CacheAccount> }>(QUOTA_PATH, {});
   const cacheAccounts = cache.accounts ?? {};
   const out: SelectorAccount[] = [];
 
-  for (const account of Object.values(raw.accounts ?? {})) {
+  for (const account of Object.values(raw.accounts ?? {}) as StoredAccount[]) {
     const credential = account.credential;
     const emailRaw =
       (typeof credential?.id_token_email === "string" && credential.id_token_email) ||

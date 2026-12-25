@@ -6,7 +6,7 @@
 - Paseo daemon/app 满足 `requirements.paseo`（`>= 0.21.0`）。
 - `python3` 已安装 `secretstorage`：`sudo apt install python3-secretstorage`。
 - 已安装 Antigravity CLI（`agy`）和 Paseo CLI（`paseo`）。
-- CC Switch 已登录过账号，存在 `~/.cc-switch/agy_accounts.json`。
+- 至少已通过 `agy login` 登录一个账号（可选：首次会自动导入 CC Switch 的 `~/.cc-switch/agy_accounts.json`）。
 
 ## 安装
 
@@ -29,7 +29,7 @@ paseo plugin ls agy-switch-plugin
 
 ## 数据
 
-- 读取：`~/.cc-switch/agy_accounts.json`、agy keyring 条目
+- 读取：`~/.local/state/agy-switch/accounts.json`（插件自己的账号库，首次可从 CC Switch 导入）、agy keyring 条目
 - 写入：切换账号时改写 keyring；状态/额度缓存写入 `~/.local/state/agy-switch/`
 - 刷新非当前账号额度时临时写入 `~/.gemini/antigravity-cli/antigravity-oauth-token`，查询后还原
 

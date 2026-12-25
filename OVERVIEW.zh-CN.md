@@ -19,11 +19,11 @@
 - Linux 桌面会话，agy 凭据在 GNOME keyring（`service=gemini, username=antigravity`）。
 - Paseo daemon/app `>= 0.21.0`。
 - `python3` 已安装 `secretstorage`，已安装 `agy` 和 `paseo` CLI。
-- CC Switch 已登录至少一个账号，存在 `~/.cc-switch/agy_accounts.json`。
+- 至少已通过 `agy login` 登录一个账号（可选：首次会自动导入 CC Switch 的 `~/.cc-switch/agy_accounts.json`）。
 
 ## 数据与权限
 
-读取 `~/.cc-switch/agy_accounts.json`、agy keyring 条目和 `~/.local/state/agy-switch/` 状态文件；刷新额度时临时写入 agy token 文件并还原；切换账号会改写 keyring。数据仅保存在本机，额度查询由本机 `agy` 发起。
+读取插件自己的 `~/.local/state/agy-switch/accounts.json`、agy keyring 条目和同目录状态文件；首次会从 CC Switch 可选导入一次，之后不依赖 CC Switch。刷新额度时临时写入 agy token 文件并还原；切换账号会改写 keyring。数据仅保存在本机，额度查询由本机 `agy` 发起。
 
 ## 限制
 

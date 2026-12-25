@@ -19,11 +19,11 @@ Manage local Antigravity (agy) account quotas, sign-in switching, and session ro
 - Linux desktop session with GNOME keyring (`service=gemini, username=antigravity`).
 - Paseo daemon/app `>= 0.21.0`.
 - `python3` with `secretstorage`, plus `agy` and `paseo` CLIs.
-- At least one account signed in through CC Switch (`~/.cc-switch/agy_accounts.json`).
+- At least one account signed in with `agy login` (CC Switch `~/.cc-switch/agy_accounts.json` is optionally imported once on first run).
 
 ## Data and permissions
 
-Reads `~/.cc-switch/agy_accounts.json`, the agy keyring entry, and state under `~/.local/state/agy-switch/`; temporarily writes the agy token file while probing and restores it afterward; switching rewrites the keyring entry. All data stays local and quota checks are initiated by the local `agy` CLI.
+Reads the plugin account store `~/.local/state/agy-switch/accounts.json`, the agy keyring entry, and state in the same directory; CC Switch is optionally imported once and is not required. Temporarily writes the agy token file while probing and restores it afterward; switching rewrites the keyring entry. All data stays local and quota checks are initiated by the local `agy` CLI.
 
 ## Limits
 

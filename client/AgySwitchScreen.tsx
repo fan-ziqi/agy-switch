@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanResponder, Pressable, Text, TextInput, View } from "react-native";
 import {
+  accountImportCurrentRpc,
   accountTuningSetRpc,
   accountsListRpc,
   accountsRefreshRpc,
@@ -565,6 +566,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const refreshAccounts = useRpc(accountsRefreshRpc);
   const switchAccount = useRpc(accountsSwitchRpc);
   const setAccountTuning = useRpc(accountTuningSetRpc);
+  const importCurrentAccount = useRpc(accountImportCurrentRpc);
   const listSessions = useRpc(sessionsListRpc);
   const reloadSessions = useRpc(sessionsReloadRpc);
   const resumeSessions = useRpc(sessionsResumeRpc);
@@ -840,6 +842,28 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     },
     onError: (error) =>
       toast.error(t("toast.tuningSaveFailed", { error: String(error) })),
+  });
+  const importAccountMutation = useMutation({
+    mutationFn: () => importCurrentAccount({}),
+    onSuccess: (result) => {
+      if (!result.ok) {
+        toast.error(
+          t("account.importFailed", {
+            error: result.error ?? t("common.unknown"),
+          }),
+        );
+        return;
+      }
+      queryClient.invalidateQueries({ queryKey: ["agy-switch", "accounts"] });
+      toast.show(
+        result.added
+          ? t("account.imported", { account: result.email ?? "" })
+          : t("account.importUpdated", { account: result.email ?? "" }),
+        { variant: "success" },
+      );
+    },
+    onError: (error) =>
+      toast.error(t("account.importFailed", { error: String(error) })),
   });
 
   const reloadMutation = useMutation({
@@ -1781,6 +1805,18 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 <View style={{ gap: 2 }}>
                   <Text style={styles.sectionTitle}>{t("account.title")}</Text>
                 </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("account.importCurrentA11y")}
+                  disabled={importAccountMutation.isPending}
+                  onPress={() => importAccountMutation.mutate()}
+                  style={({ pressed }) => [
+                    styles.pill,
+                    { opacity: importAccountMutation.isPending ? 0.45 : pressed ? 0.7 : 1 },
+                  ]}
+                >
+                  <Text style={styles.pillText}>{t("account.importCurrent")}</Text>
+                </Pressable>
               </View>
               {ordered.length === 0 ? (
                 <Text style={styles.empty}>{t("account.empty")}</Text>

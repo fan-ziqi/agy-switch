@@ -4,7 +4,7 @@ Paseo 插件：管理本机 Antigravity（agy）多账号额度，支持手动�
 
 ## 功能
 
-- **账号面板**：显示 Gemini / Claude(GPT) 的 5h 与周额度、重置时间；进度条按 Paseo 进度预测规则着色（绿色安全、黄色预计重置时剩余 ≤10%、红色预计提前耗尽/已达上限）。支持单账号刷新、刷新全部、拖拽排序、点击账号筛选会话。每账号可设置 **周保留线** 和 **优先级**；**套餐倍数**由 agy 状态栏 `plan_tier` 自动识别（只读），刷新时强制重新识别。
+- **账号面板**：显示 Gemini / Claude(GPT) 的 5h 与周额度、重置时间；进度条按 Paseo 进度预测规则着色（绿色安全、黄色预计重置时剩余 ≤10%、红色预计提前耗尽/已达上限）。支持单账号刷新、刷新全部、拖拽排序、点击账号筛选会话、导入当前 `agy` 登录账号；账号库独立保存在插件状态目录，不依赖 CC Switch。每账号可设置 **周保留线** 和 **优先级**；**套餐倍数**由 agy 状态栏 `plan_tier` 自动识别（只读），刷新时强制重新识别。
 - **三种互斥模式**：
   - **手动**：手动切换全局账号；可锁定当前账号，防止外部 agy 覆写 keyring。
   - **自动切号**：每分钟检查全局账号额度与本地报错，过低时自动切换并锁定目标。
@@ -21,7 +21,7 @@ Paseo 插件：管理本机 Antigravity（agy）多账号额度，支持手动�
 - Paseo daemon/app `>= 0.21.0`。
 - `python3` 并安装 `secretstorage`（`sudo apt install python3-secretstorage`）。
 - 已安装 [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli)（`agy`）和 Paseo CLI。
-- 已通过 CC Switch 登录过至少一个账号，存在 `~/.cc-switch/agy_accounts.json`。
+- 至少已通过 `agy login` 登录一个账号（可选：若系统存在 CC Switch 的 `~/.cc-switch/agy_accounts.json`，首次会自动导入）。
 
 ## 安装
 
@@ -44,7 +44,7 @@ paseo plugin ls agy-switch-plugin
 
 ## 数据与隐私
 
-- 读取：`~/.cc-switch/agy_accounts.json`、agy keyring 条目。
+- 读取：插件自己的 `~/.local/state/agy-switch/accounts.json`（首次不存在时会从 `~/.cc-switch/agy_accounts.json` 导入；CC Switch 不是必需）、agy keyring 条目。
 - 写入：切换账号时改写 keyring；额度缓存 `~/.local/state/agy-switch/quota.json`；模式、绑定、排序等状态写入同目录 `auto.json`。
 - 刷新非当前账号额度时，会临时写入 `~/.gemini/antigravity-cli/antigravity-oauth-token` 并在查询后还原。
 - 插件不向第三方发送数据；额度查询由本机 `agy` 发起。

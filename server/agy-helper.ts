@@ -6,15 +6,17 @@
  * token-file mode, which never changes the real login.
  */
 export const PYTHON_SOURCE = `
-import json, os, re, shutil, sqlite3, subprocess, sys, time
+import json, os, re, shutil, subprocess, sys, time
 from datetime import datetime
 
 HOME = os.path.expanduser("~")
+STATE_DIR = os.path.join(HOME, ".local", "state", "agy-switch")
 CC_SWITCH_DIR = os.path.join(HOME, ".cc-switch")
-ACCOUNTS = os.path.join(CC_SWITCH_DIR, "agy_accounts.json")
+LEGACY_ACCOUNTS = os.path.join(CC_SWITCH_DIR, "agy_accounts.json")
+ACCOUNTS = os.path.join(STATE_DIR, "accounts.json")
 CC_SWITCH_DB = os.path.join(CC_SWITCH_DIR, "cc-switch.db")
 CC_SWITCH_SETTINGS = os.path.join(CC_SWITCH_DIR, "settings.json")
-CACHE = os.path.join(HOME, ".local", "state", "agy-switch", "quota.json")
+CACHE = os.path.join(STATE_DIR, "quota.json")
 TOKEN = os.path.join(HOME, ".gemini", "antigravity-cli", "antigravity-oauth-token")
 def find_agy():
     override = os.environ.get("AGY_BIN")
@@ -63,6 +65,7 @@ def sync_cc_switch_provider(email):
     target_id = None
     con = None
     try:
+        import sqlite3
         con = sqlite3.connect(CC_SWITCH_DB, timeout=5.0)
         cur = con.cursor()
         rows = cur.execute(
@@ -118,7 +121,52 @@ def to_ms(value):
 
 def load_accounts():
     data = read_json(ACCOUNTS, {})
-    return data.get("accounts", {})
+    accounts = data.get("accounts") if isinstance(data, dict) else None
+    if isinstance(accounts, dict) and accounts:
+        return accounts
+    legacy = read_json(LEGACY_ACCOUNTS, {})
+    legacy_accounts = legacy.get("accounts") if isinstance(legacy, dict) else None
+    if isinstance(legacy_accounts, dict) and legacy_accounts:
+        write_json(ACCOUNTS, legacy, mode=0o600)
+        return legacy_accounts
+    return {}
+
+def persist_accounts(data):
+    write_json(ACCOUNTS, data, mode=0o600)
+
+def import_current_account():
+    try:
+        cred = read_current_cred()
+    except Exception as exc:
+        return {"ok": False, "email": None, "added": False, "error": str(exc)[:200]}
+    if not isinstance(cred, dict):
+        return {"ok": False, "email": None, "added": False, "error": "no current agy credential"}
+    email = cred.get("id_token_email") or ""
+    email = email.strip().lower()
+    if not email:
+        return {"ok": False, "email": None, "added": False, "error": "credential has no email"}
+    load_accounts()
+    data = read_json(ACCOUNTS, {})
+    if not isinstance(data, dict):
+        data = {}
+    accounts = data.get("accounts")
+    if not isinstance(accounts, dict):
+        accounts = {}
+    key = "email:" + email
+    existing = accounts.get(key) if isinstance(accounts.get(key), dict) else {}
+    added = key not in accounts
+    acc = dict(existing)
+    acc.setdefault("sub", key)
+    acc.setdefault("name", email.split("@")[0])
+    acc["email"] = email
+    acc["credential"] = cred
+    acc["authenticated_at"] = int(time.time())
+    acc["requires_reauth"] = False
+    accounts[key] = acc
+    data["version"] = data.get("version") or 1
+    data["accounts"] = accounts
+    persist_accounts(data)
+    return {"ok": True, "email": email, "added": added, "error": None}
 
 def email_of(acc):
     cred = acc.get("credential") or {}
@@ -701,6 +749,8 @@ def main():
         result = autoswitch(excluded)
     elif command == "plan_probe":
         result = plan_probe(sys.argv[2] if len(sys.argv) > 2 else "")
+    elif command == "import_current":
+        result = import_current_account()
     else:
         result = {"error": "unknown command"}
     print(json.dumps(result))

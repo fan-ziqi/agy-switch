@@ -1,5 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
+  accountImportCurrentRpc,
   accountTuningSetRpc,
   accountsListRpc,
   accountsRefreshRpc,
@@ -16,6 +17,7 @@ import {
 } from "./shared/agy";
 import {
   bindSession,
+  importCurrentAccount,
   knownAccountEmails,
   listAccounts,
   listSessions,
@@ -53,6 +55,7 @@ import { DEFAULT_REFRESH_MINUTES, agySettings } from "./shared/settings";
 
 export default function contribute(server: PluginServerContext) {
   server.handle(accountsListRpc, listAccounts);
+  server.handle(accountImportCurrentRpc, importCurrentAccount);
   server.handle(accountsRefreshRpc, refreshAccounts);
   server.handle(accountsSwitchRpc, switchAccount);
   server.handle(accountTuningSetRpc, setAccountTuningConfig);

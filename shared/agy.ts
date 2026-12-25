@@ -78,6 +78,17 @@ export const accountsSwitchRpc = defineRpc({
   }),
 });
 
+export const accountImportCurrentRpc = defineRpc({
+  name: "agy.accounts.import_current",
+  input: z.object({}),
+  output: z.object({
+    ok: z.boolean(),
+    email: z.string().nullable(),
+    added: z.boolean(),
+    error: z.string().nullable(),
+  }),
+});
+
 export const accountTuningSetRpc = defineRpc({
   name: "agy.accounts.tuning.set",
   input: z.object({

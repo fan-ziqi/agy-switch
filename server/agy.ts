@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PYTHON_SOURCE } from "./agy-helper";
+import { readAccountsDocument } from "./accounts-store";
 import {
   getAccountTuning,
   getSessionBinding,
@@ -15,6 +16,7 @@ import {
   setSessionBinding,
 } from "./state";
 import {
+  accountImportCurrentRpc,
   accountTuningSetRpc,
   accountsListRpc,
   accountsRefreshRpc,
@@ -58,7 +60,6 @@ function resolveResumePrompt(value?: string | null): string {
   const trimmed = (value ?? "").trim();
   return trimmed || defaultResumePrompt;
 }
-const ACCOUNTS_PATH = path.join(os.homedir(), ".cc-switch", "agy_accounts.json");
 const TOKEN_PATH = path.join(
   os.homedir(),
   ".gemini",
@@ -175,12 +176,7 @@ export async function helper<T>(args: string[], timeout: number): Promise<T> {
  */
 export function knownAccountEmails(): string[] | null {
   try {
-    const raw = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, "utf8")) as {
-      accounts?: Record<
-        string,
-        { email?: unknown; credential?: Record<string, unknown> | null }
-      >;
-    };
+    const raw = readAccountsDocument();
     const emails = new Set<string>();
     for (const acc of Object.values(raw.accounts ?? {})) {
       const cred = acc?.credential;
@@ -198,12 +194,7 @@ export function knownAccountEmails(): string[] | null {
 
 function findAccountCredential(email: string): Record<string, unknown> | null {
   try {
-    const raw = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, "utf8")) as {
-      accounts?: Record<
-        string,
-        { email?: unknown; credential?: Record<string, unknown> | null }
-      >;
-    };
+    const raw = readAccountsDocument();
     const accounts = raw.accounts ?? {};
     for (const acc of Object.values(accounts)) {
       const cred = acc?.credential;
@@ -870,6 +861,24 @@ export async function refreshAccounts(input: RpcInput<typeof accountsRefreshRpc>
     }
   }
   return decorateAccounts(payload);
+}
+
+export async function importCurrentAccount(
+  _input: RpcInput<typeof accountImportCurrentRpc>,
+) {
+  const result = await helper<{
+    ok: boolean;
+    email: string | null;
+    added: boolean;
+    error: string | null;
+  }>(["import_current"], 30_000);
+  if (result.ok && result.email) {
+    logAuto(
+      `imported current account: ${result.email}` +
+        (result.added ? " (new)" : " (updated)"),
+    );
+  }
+  return result;
 }
 
 function decorateAccounts(payload: AccountsPayload): AccountsPayload {
