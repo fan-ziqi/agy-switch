@@ -945,6 +945,20 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         fontSize: 9,
         fontWeight: "700" as const,
       },
+      modelBadge: {
+        maxWidth: 180,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        borderRadius: 999,
+        backgroundColor: theme.colors.surface2,
+        paddingHorizontal: 6,
+        paddingVertical: 1,
+      },
+      modelBadgeText: {
+        color: theme.colors.foregroundMuted,
+        fontSize: 9,
+        fontWeight: "600" as const,
+      },
       badgeActive: {
         backgroundColor: theme.colors.accent,
       },
@@ -1308,6 +1322,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     }
     if (sessionFilter === "bound:manual") {
       return Boolean(session.boundAccount) && session.bindingSource !== "loadbalance";
+    }
+    if (sessionFilter.startsWith("model:")) {
+      return (session.model ?? "模型未知") === sessionFilter.slice("model:".length);
     }
     if (sessionFilter === "quotaError") return session.quotaError;
     if (sessionFilter === "pending") return isBoundPending(session);
@@ -1943,6 +1960,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               const unboundStale = isUnboundStale(session);
               const statusFilter = `status:${session.status}`;
               const statusActive = sessionFilter === statusFilter;
+              const modelLabel = session.model ?? "模型未知";
+              const modelFilter = `model:${modelLabel}`;
+              const modelFilterActive = sessionFilter === modelFilter;
               const boundFilter = loadBalanceAssigned ? "bound:loadbalance" : "bound:manual";
               const boundFilterActive =
                 sessionFilter === "bound" || sessionFilter === boundFilter;
@@ -2014,6 +2034,29 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                               ]}
                             >
                               {session.status.toUpperCase()}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: modelFilterActive }}
+                            accessibilityLabel={`筛选模型 ${modelLabel}`}
+                            onPress={(event) => {
+                              event.stopPropagation();
+                              toggleSessionFilter(modelFilter);
+                            }}
+                            style={[
+                              styles.modelBadge,
+                              modelFilterActive ? styles.badgeActive : null,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.modelBadgeText,
+                                modelFilterActive ? styles.badgeActiveText : null,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {modelLabel}
                             </Text>
                           </Pressable>
                           <Text style={styles.faint} numberOfLines={1}>
