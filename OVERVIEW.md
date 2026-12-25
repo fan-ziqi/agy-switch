@@ -4,7 +4,7 @@ Manage local Antigravity (agy) account quotas, sign-in switching, and session ro
 
 ## Features
 
-- View Gemini / Claude(GPT) 5-hour and weekly quotas, reset times, and countdowns per account.
+- View Gemini / Claude(GPT) 5-hour and weekly quotas, reset times, and countdowns per account. Progress bars follow Paseo's quota forecast colors (green safe, amber ≤10% projected left, red early runout/reached).
 - Three mutually exclusive modes:
   - **Manual**: switch the global account yourself, optionally locking it.
   - **Auto-switch**: switch the global account when quota is low or an error appears.

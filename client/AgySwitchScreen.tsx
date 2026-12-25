@@ -19,6 +19,7 @@ import {
 } from "../shared/agy";
 import { agySettings } from "../shared/settings";
 import { useT, type Translate } from "./messages";
+import { FIVE_HOUR_MS, WEEK_MS, usagePaceTone, type UsageTone } from "./usage-pace";
 
 const REFRESH_PRESETS = [5, 15, 30, 60, 120, 300, 720, 1440];
 
@@ -96,6 +97,8 @@ function QuotaTile({
   disabled,
   theme,
   compact,
+  sampledAt,
+  durationMs,
 }: {
   label: string;
   value: number | null;
@@ -103,17 +106,30 @@ function QuotaTile({
   disabled: boolean;
   theme: PluginScreenProps["theme"];
   compact?: boolean;
+  sampledAt: number | null;
+  durationMs: number;
 }) {
   const { t } = useT();
   const expired = !disabled && reset !== null && reset <= Date.now();
-  const empty = !disabled && !expired && value !== null && value <= 0;
+  const tone: UsageTone =
+    disabled || expired
+      ? "default"
+      : usagePaceTone({
+          remainingPct: value,
+          resetsAt: reset,
+          sampledAt,
+          durationMs,
+          now: Date.now(),
+        });
   const color = disabled || expired
     ? theme.colors.foregroundMuted
-    : empty || (value !== null && value <= 10)
+    : tone === "danger"
       ? theme.colors.statusDanger
-      : value !== null && value <= 30
+      : tone === "warning"
         ? theme.colors.statusWarning
-        : theme.colors.accent;
+        : tone === "ok"
+          ? theme.colors.statusSuccess
+          : theme.colors.accent;
   const hint = disabled
     ? t("common.unavailable")
     : expired
@@ -1911,6 +1927,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         disabled={account.fiveDisabled}
                         theme={theme}
                         compact={layout.compact}
+                        sampledAt={account.at}
+                        durationMs={FIVE_HOUR_MS}
                       />
                       <QuotaTile
                         label={t("quota.geminiWeekly")}
@@ -1919,6 +1937,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         disabled={account.weeklyDisabled}
                         theme={theme}
                         compact={layout.compact}
+                        sampledAt={account.at}
+                        durationMs={WEEK_MS}
                       />
                       {showClaudeUsage ? (
                         <>
@@ -1929,6 +1949,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             disabled={account.thirdFiveDisabled}
                             theme={theme}
                             compact={layout.compact}
+                            sampledAt={account.at}
+                            durationMs={FIVE_HOUR_MS}
                           />
                           <QuotaTile
                             label={t("quota.claudeWeekly")}
@@ -1937,6 +1959,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             disabled={account.thirdWeeklyDisabled}
                             theme={theme}
                             compact={layout.compact}
+                            sampledAt={account.at}
+                            durationMs={WEEK_MS}
                           />
                         </>
                       ) : null}

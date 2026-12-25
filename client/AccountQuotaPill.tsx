@@ -10,6 +10,7 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { accountsListRpc, accountsRefreshRpc, sessionsListRpc } from "../shared/agy";
 import { agySettings } from "../shared/settings";
 import { useT, type Translate } from "./messages";
+import { FIVE_HOUR_MS, WEEK_MS, usagePaceTone } from "./usage-pace";
 
 const SESSIONS_KEY = ["agy-switch", "sessions", false] as const;
 const ACCOUNTS_KEY = ["agy-switch", "accounts"] as const;
@@ -148,23 +149,38 @@ function QuotaBar({
   value,
   disabled,
   reset,
+  sampledAt,
+  durationMs,
   theme,
 }: {
   label: string;
   value: number | null;
   disabled: boolean;
   reset: number | null;
+  sampledAt: number | null;
+  durationMs: number;
   theme: PluginComposerPillPopoverProps["theme"];
 }) {
   const { t } = useT();
   const remaining = value === null ? 0 : Math.max(0, Math.min(100, value));
+  const tone = disabled
+    ? "default"
+    : usagePaceTone({
+        remainingPct: value,
+        resetsAt: reset,
+        sampledAt,
+        durationMs,
+        now: Date.now(),
+      });
   const color = disabled
     ? theme.colors.foregroundMuted
-    : remaining <= 10
+    : tone === "danger"
       ? theme.colors.statusDanger
-      : remaining <= 30
+      : tone === "warning"
         ? theme.colors.statusWarning
-        : theme.colors.accent;
+        : tone === "ok"
+          ? theme.colors.statusSuccess
+          : theme.colors.accent;
 
   return (
     <View style={{ gap: 5 }}>
@@ -326,6 +342,8 @@ export function AccountDetailPopover({
           value={account?.five ?? null}
           disabled={account?.fiveDisabled ?? false}
           reset={account?.fiveReset ?? null}
+          sampledAt={account?.at ?? null}
+          durationMs={FIVE_HOUR_MS}
           theme={theme}
         />
         <QuotaBar
@@ -333,6 +351,8 @@ export function AccountDetailPopover({
           value={account?.weekly ?? null}
           disabled={account?.weeklyDisabled ?? false}
           reset={account?.weeklyReset ?? null}
+          sampledAt={account?.at ?? null}
+          durationMs={WEEK_MS}
           theme={theme}
         />
         {showClaudeUsage ? (
@@ -342,6 +362,8 @@ export function AccountDetailPopover({
               value={account?.thirdFive ?? null}
               disabled={account?.thirdFiveDisabled ?? false}
               reset={account?.thirdFiveReset ?? null}
+              sampledAt={account?.at ?? null}
+              durationMs={FIVE_HOUR_MS}
               theme={theme}
             />
             <QuotaBar
@@ -349,6 +371,8 @@ export function AccountDetailPopover({
               value={account?.thirdWeekly ?? null}
               disabled={account?.thirdWeeklyDisabled ?? false}
               reset={account?.thirdWeeklyReset ?? null}
+              sampledAt={account?.at ?? null}
+              durationMs={WEEK_MS}
               theme={theme}
             />
           </>
