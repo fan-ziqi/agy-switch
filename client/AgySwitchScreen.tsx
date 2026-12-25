@@ -366,6 +366,7 @@ function AccountTuningEditor({
   weeklyReserve,
   priority,
   planTier,
+  metaText,
   theme,
   disabled,
   onSave,
@@ -375,6 +376,7 @@ function AccountTuningEditor({
   weeklyReserve: number;
   priority: number;
   planTier: string | null;
+  metaText: string;
   theme: PluginScreenProps["theme"];
   disabled?: boolean;
   onSave: (input: {
@@ -429,8 +431,8 @@ function AccountTuningEditor({
       style={{
         flexDirection: "row",
         alignItems: "center",
-        flexWrap: "wrap",
-        gap: 10,
+        flexWrap: "nowrap",
+        gap: 8,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -462,7 +464,7 @@ function AccountTuningEditor({
           style={inputStyle}
         />
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 }}>
         <View
           style={{
             borderColor: theme.colors.border,
@@ -506,6 +508,12 @@ function AccountTuningEditor({
           </Text>
         </View>
       </View>
+      <Text
+        style={{ flexShrink: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize: 9.5 }}
+        numberOfLines={1}
+      >
+        {metaText}
+      </Text>
     </View>
   );
 }
@@ -1725,10 +1733,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             </View>
                           ) : null}
                         </View>
-                        <Text style={styles.faint} numberOfLines={1}>
-                          {fmtAdded(account.addedAt)}
-                          {account.fresh ? "" : " · 缓存"} · {fmtAgo(account.at)}
-                        </Text>
                       </View>
                       <View style={styles.cardActions}>
                         {mode !== "manual" ? (
@@ -1783,6 +1787,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       weeklyReserve={account.weeklyReserve ?? 0}
                       priority={account.priority ?? 1}
                       planTier={account.planTier ?? null}
+                      metaText={`${fmtAdded(account.addedAt)}${account.fresh ? "" : " · 缓存"} · ${fmtAgo(account.at)}`}
                       theme={theme}
                       disabled={accountTuningMutation.isPending}
                       onSave={(input) => accountTuningMutation.mutate(input)}
