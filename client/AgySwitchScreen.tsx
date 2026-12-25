@@ -462,9 +462,50 @@ function AccountTuningEditor({
           style={inputStyle}
         />
       </View>
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 9.5 }}>
-        {`${planTier ?? "套餐未识别"} · ${formatTuningNumber(multiplier)}x 自动识别`}
-      </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+        <View
+          style={{
+            borderColor: theme.colors.border,
+            borderWidth: 1,
+            borderRadius: 999,
+            backgroundColor: theme.colors.surface2,
+            paddingHorizontal: 6,
+            paddingVertical: 1,
+          }}
+        >
+          <Text
+            style={{
+              color: theme.colors.foregroundMuted,
+              fontSize: 9,
+              fontWeight: "600",
+            }}
+            numberOfLines={1}
+          >
+            {planTier ?? "套餐未识别"}
+          </Text>
+        </View>
+        <View
+          style={{
+            borderColor: theme.colors.border,
+            borderWidth: 1,
+            borderRadius: 999,
+            backgroundColor: theme.colors.surface2,
+            paddingHorizontal: 6,
+            paddingVertical: 1,
+          }}
+        >
+          <Text
+            style={{
+              color: theme.colors.foregroundMuted,
+              fontSize: 9,
+              fontWeight: "600",
+            }}
+            numberOfLines={1}
+          >
+            {`${formatTuningNumber(multiplier)}x`}
+          </Text>
+        </View>
+      </View>
     </View>
   );
 }
