@@ -238,7 +238,10 @@ function StatTile({
       accessibilityState={onPress ? { selected: active === true } : undefined}
       accessibilityLabel={onPress ? `${label}：${value}` : undefined}
       disabled={!onPress}
-      onPress={onPress}
+      onPress={(event) => {
+        event.stopPropagation?.();
+        onPress?.();
+      }}
       style={{
         flexGrow: 1,
         flexBasis: "18%",
@@ -294,7 +297,10 @@ function Toggle({
       accessibilityRole="switch"
       accessibilityState={{ checked }}
       disabled={disabled}
-      onPress={onChange}
+      onPress={(event) => {
+        event.stopPropagation?.();
+        onChange();
+      }}
       style={{
         width,
         height,
@@ -340,7 +346,10 @@ function IconButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
-      onPress={onPress}
+      onPress={(event) => {
+        event.stopPropagation?.();
+        onPress();
+      }}
       style={({ pressed }) => ({
         width: size,
         height: size,
@@ -1452,7 +1461,12 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         contentContainerStyle={styles.content}
         scrollEnabled={!draggingAccount}
       >
-        <View style={styles.inner}>
+        <Pressable
+          style={styles.inner}
+          onPress={() => {
+            if (sessionFilter.startsWith("account:")) setSessionFilter("all");
+          }}
+        >
           <View style={styles.header}>
             <View style={{ flex: 1, gap: 5 }}>
               <Text style={styles.title}>Antigravity账号管理工具</Text>
@@ -1690,8 +1704,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 const participating = !excludedEmails.has(account.email.toLowerCase());
                 const boundCount = boundCountByEmail.get(account.email) ?? 0;
                 const isDragging = draggingAccount?.email === account.email;
+                const accountFilter = `account:${account.email}`;
+                const accountSelected = sessionFilter === accountFilter;
                 return (
-                  <View
+                  <Pressable
                     key={account.email}
                     onLayout={(event) => {
                       cardLayoutsRef.current[account.email] = {
@@ -1699,8 +1715,16 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         height: event.nativeEvent.layout.height,
                       };
                     }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: accountSelected }}
+                    accessibilityLabel={`筛选账号 ${account.email} 的会话`}
+                    onPress={(event) => {
+                      event.stopPropagation?.();
+                      toggleSessionFilter(accountFilter);
+                    }}
                     style={[
                       styles.card,
+                      accountSelected ? { borderColor: theme.colors.accent } : null,
                       isDragging
                         ? {
                             transform: [{ translateY: draggingAccount.dy }],
@@ -1842,7 +1866,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         </>
                       ) : null}
                     </View>
-                  </View>
+                  </Pressable>
                 );
               })}
                 </View>
@@ -2007,7 +2031,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: picked }}
                       accessibilityLabel={`选择会话 ${session.short}`}
-                      onPress={() => toggleSelected(session.id)}
+                      onPress={(event) => {
+                        event.stopPropagation?.();
+                        toggleSelected(session.id);
+                      }}
                       style={({ pressed }) => [
                         styles.sessionSelectArea,
                         pressed ? { opacity: 0.85 } : null,
@@ -2181,7 +2208,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       accessibilityRole="button"
                       accessibilityLabel={`为会话 ${session.short} 设置固定账号`}
                       disabled={bindMutation.isPending}
-                      onPress={() => setBindingSessionId(pickerOpen ? null : session.id)}
+                      onPress={(event) => {
+                        event.stopPropagation?.();
+                        setBindingSessionId(pickerOpen ? null : session.id);
+                      }}
                       style={({ pressed }) => [
                         styles.bindBtn,
                         bound || pickerOpen ? styles.bindBtnActive : null,
@@ -2224,7 +2254,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel="关闭账号选择"
-                          onPress={() => setBindingSessionId(null)}
+                          onPress={(event) => {
+                            event.stopPropagation?.();
+                            setBindingSessionId(null);
+                          }}
                         >
                           <Text style={styles.faint}>收起</Text>
                         </Pressable>
@@ -2234,7 +2267,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         accessibilityRole="button"
                         accessibilityLabel="跟随全局账号"
                         disabled={bindMutation.isPending}
-                        onPress={() => {
+                        onPress={(event) => {
+                          event.stopPropagation?.();
                           if (!bound) {
                             setBindingSessionId(null);
                             return;
@@ -2270,7 +2304,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             accessibilityRole="button"
                             accessibilityLabel={`固定会话到 ${account.email}`}
                             disabled={bindMutation.isPending}
-                            onPress={() => {
+                            onPress={(event) => {
+                              event.stopPropagation?.();
                               if (active) {
                                 setBindingSessionId(null);
                                 return;
@@ -2313,7 +2348,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               ) : null}
             </View>
           </View>
-        </View>
+        </Pressable>
       </ScrollView>
 
       {selected.size > 0 ? (
