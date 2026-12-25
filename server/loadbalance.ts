@@ -157,6 +157,7 @@ function loadSelectorAccounts(): SelectorAccount[] {
       hasRefreshToken: typeof refreshToken === "string" && refreshToken.length > 0,
       multiplier: tuning.multiplier,
       weeklyReserve: tuning.weeklyReserve,
+      priority: tuning.priority,
       five: windowFrom(
         cached,
         "five",
@@ -256,7 +257,8 @@ async function autoAssign(request: LoadBalanceOpenRequest): Promise<string | nul
     const parentLabel = request.labels?.["paseo.parent-agent-id"] ? " subagent" : "";
     logAuto(
       `load balance:${parentLabel} ${request.agentId.slice(0, 8)} -> ${selection.email}` +
-        ` (model=${model ?? "unknown"}, mult=${selection.multiplier}x, headroom=${selection.headroom.toFixed(0)},` +
+        ` (model=${model ?? "unknown"}, mult=${selection.multiplier}x, priority=${selection.priority},` +
+        ` urgency=${selection.urgency.toFixed(2)}, headroom=${selection.headroom.toFixed(0)},` +
         ` load=${selection.load.toFixed(2)}, score=${selection.score.toFixed(1)})`,
     );
     return selection.email;

@@ -10,6 +10,7 @@ export type SelectorAccount = {
   hasRefreshToken: boolean;
   multiplier: number;
   weeklyReserve: number;
+  priority: number;
   five: QuotaWindow;
   weekly: QuotaWindow;
   thirdFive: QuotaWindow;
@@ -22,6 +23,8 @@ export type AccountSelection = {
   headroom: number;
   load: number;
   multiplier: number;
+  priority: number;
+  urgency: number;
 };
 
 const MIN_FIVE_HOUR_PCT = 10;
@@ -68,6 +71,10 @@ export function selectBalancedAccount(
     const weeklyReserve = Number.isFinite(account.weeklyReserve)
       ? Math.max(0, Math.min(100, account.weeklyReserve))
       : 0;
+    const priority =
+      Number.isFinite(account.priority) && account.priority > 0
+        ? account.priority
+        : 1;
     const geminiWeekly = windowRemaining(account.weekly, now);
     if (geminiWeekly !== null && geminiWeekly <= weeklyReserve) continue;
     if (
@@ -77,20 +84,32 @@ export function selectBalancedAccount(
       continue;
     }
 
+    const fiveIsBinding = five <= weekly;
+    const bindingReset = fiveIsBinding ? fiveWindow.reset : weeklyWindow.reset;
+    let urgency = 1;
+    if (bindingReset !== null && bindingReset > now) {
+      const hoursRemaining = (bindingReset - now) / 3_600_000;
+      const periodHours = fiveIsBinding ? 5 : 7 * 24;
+      urgency = 1 + 0.5 * Math.max(0, 1 - Math.min(1, hoursRemaining / periodHours));
+    }
+
     const headroom = Math.min(five, weekly) * multiplier;
     const load = loads[key] ?? 0;
-    const score = headroom / (1 + load);
+    const score = (headroom * priority * urgency) / (1 + load);
     const candidate: AccountSelection = {
       email,
       score,
       headroom,
       load,
       multiplier,
+      priority,
+      urgency,
     };
 
     if (
       best === null ||
       candidate.score > best.score ||
+      (candidate.score === best.score && candidate.priority > best.priority) ||
       (candidate.score === best.score && candidate.headroom > best.headroom) ||
       (candidate.score === best.score &&
         candidate.headroom === best.headroom &&

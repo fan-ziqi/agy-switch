@@ -368,6 +368,7 @@ function AccountTuningEditor({
   email,
   multiplier,
   weeklyReserve,
+  priority,
   multiplierSource,
   planTier,
   theme,
@@ -377,6 +378,7 @@ function AccountTuningEditor({
   email: string;
   multiplier: number;
   weeklyReserve: number;
+  priority: number;
   multiplierSource: "auto" | "manual";
   planTier: string | null;
   theme: PluginScreenProps["theme"];
@@ -385,32 +387,41 @@ function AccountTuningEditor({
     email: string;
     multiplier?: number;
     weeklyReserve?: number;
+    priority?: number;
   }) => void;
 }) {
   const [multiplierDraft, setMultiplierDraft] = useState(formatTuningNumber(multiplier));
   const [reserveDraft, setReserveDraft] = useState(formatTuningNumber(weeklyReserve));
+  const [priorityDraft, setPriorityDraft] = useState(formatTuningNumber(priority));
   useEffect(() => {
     setMultiplierDraft(formatTuningNumber(multiplier));
     setReserveDraft(formatTuningNumber(weeklyReserve));
-  }, [email, multiplier, weeklyReserve]);
+    setPriorityDraft(formatTuningNumber(priority));
+  }, [email, multiplier, weeklyReserve, priority]);
 
   const save = () => {
     const multiplierRaw = Number(multiplierDraft);
     const reserveRaw = Number(reserveDraft);
+    const priorityRaw = Number(priorityDraft);
     const nextMultiplier =
       Number.isFinite(multiplierRaw) && multiplierRaw > 0 ? multiplierRaw : 1;
     const nextReserve = Number.isFinite(reserveRaw)
       ? Math.max(0, Math.min(100, reserveRaw))
       : 0;
+    const nextPriority =
+      Number.isFinite(priorityRaw) && priorityRaw > 0 ? priorityRaw : 1;
     setMultiplierDraft(formatTuningNumber(nextMultiplier));
     setReserveDraft(formatTuningNumber(nextReserve));
+    setPriorityDraft(formatTuningNumber(nextPriority));
     const changedMultiplier = nextMultiplier !== multiplier;
     const changedReserve = nextReserve !== weeklyReserve;
-    if (!changedMultiplier && !changedReserve) return;
+    const changedPriority = nextPriority !== priority;
+    if (!changedMultiplier && !changedReserve && !changedPriority) return;
     onSave({
       email,
       ...(changedMultiplier ? { multiplier: nextMultiplier } : {}),
       ...(changedReserve ? { weeklyReserve: nextReserve } : {}),
+      ...(changedPriority ? { priority: nextPriority } : {}),
     });
   };
 
@@ -466,6 +477,20 @@ function AccountTuningEditor({
           style={inputStyle}
         />
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>%</Text>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>优先级</Text>
+        <TextInput
+          accessibilityLabel={`${email} 优先级`}
+          value={priorityDraft}
+          onChangeText={setPriorityDraft}
+          onBlur={save}
+          onSubmitEditing={save}
+          editable={!disabled}
+          keyboardType="numeric"
+          returnKeyType="done"
+          style={inputStyle}
+        />
       </View>
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: 9.5 }}>
         {planTier
@@ -729,6 +754,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       email: string;
       multiplier?: number;
       weeklyReserve?: number;
+      priority?: number;
     }) => setAccountTuning(input),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["agy-switch", "accounts"] });
@@ -1769,6 +1795,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       email={account.email}
                       multiplier={account.multiplier ?? 1}
                       weeklyReserve={account.weeklyReserve ?? 0}
+                      priority={account.priority ?? 1}
                       multiplierSource={account.multiplierSource ?? "auto"}
                       planTier={account.planTier ?? null}
                       theme={theme}

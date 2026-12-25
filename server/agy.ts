@@ -95,6 +95,7 @@ type AccountsPayload = {
     fresh: boolean;
     multiplier: number;
     weeklyReserve: number;
+    priority: number;
     multiplierSource: "auto" | "manual";
     planTier: string | null;
   }>;
@@ -875,6 +876,7 @@ function decorateAccounts(payload: AccountsPayload): AccountsPayload {
         ...account,
         multiplier: tuning.multiplier,
         weeklyReserve: tuning.weeklyReserve,
+        priority: tuning.priority,
         multiplierSource: tuning.multiplierSource,
         planTier: plan?.tier ?? null,
       };
@@ -889,16 +891,18 @@ export async function setAccountTuningConfig(
   const state = writeAccountTuning(email, {
     multiplier: input.multiplier,
     weeklyReserve: input.weeklyReserve,
+    priority: input.priority,
   });
   const tuning = getAccountTuning(state, email);
   logAuto(
-    `account tuning: ${email} multiplier=${tuning.multiplier} weeklyReserve=${tuning.weeklyReserve}`,
+    `account tuning: ${email} multiplier=${tuning.multiplier} weeklyReserve=${tuning.weeklyReserve} priority=${tuning.priority}`,
   );
   return {
     ok: true,
     email,
     multiplier: tuning.multiplier,
     weeklyReserve: tuning.weeklyReserve,
+    priority: tuning.priority,
   };
 }
 

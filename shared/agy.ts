@@ -20,6 +20,7 @@ const AccountSchema = z.object({
   fresh: z.boolean(),
   multiplier: z.number(),
   weeklyReserve: z.number(),
+  priority: z.number(),
   multiplierSource: z.enum(["auto", "manual"]),
   planTier: z.string().nullable(),
 });
@@ -81,12 +82,14 @@ export const accountTuningSetRpc = defineRpc({
     email: z.string(),
     multiplier: z.number().optional(),
     weeklyReserve: z.number().optional(),
+    priority: z.number().optional(),
   }),
   output: z.object({
     ok: z.boolean(),
     email: z.string(),
     multiplier: z.number(),
     weeklyReserve: z.number(),
+    priority: z.number(),
   }),
 });
 

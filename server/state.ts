@@ -18,6 +18,7 @@ export type MultiplierSource = "auto" | "manual";
 export type AccountTuning = {
   multiplier: number;
   weeklyReserve: number;
+  priority: number;
   multiplierSource: MultiplierSource;
 };
 export type AccountPlan = {
@@ -96,20 +97,28 @@ function sanitizeAccountTuning(value: unknown): Record<string, AccountTuning> {
   for (const [rawEmail, rawTuning] of Object.entries(value as Record<string, unknown>)) {
     const email = normalizeEmail(rawEmail);
     if (!email || !rawTuning || typeof rawTuning !== "object") continue;
-    const tuning = rawTuning as { multiplier?: unknown; weeklyReserve?: unknown };
+    const tuning = rawTuning as {
+      multiplier?: unknown;
+      weeklyReserve?: unknown;
+      priority?: unknown;
+      multiplierSource?: unknown;
+    };
     const multiplierRaw = Number(tuning.multiplier);
     const reserveRaw = Number(tuning.weeklyReserve);
+    const priorityRaw = Number(tuning.priority);
     const multiplier =
       Number.isFinite(multiplierRaw) && multiplierRaw > 0 ? multiplierRaw : 1;
     const weeklyReserve = Number.isFinite(reserveRaw)
       ? Math.max(0, Math.min(100, reserveRaw))
       : 0;
+    const priority =
+      Number.isFinite(priorityRaw) && priorityRaw > 0 ? priorityRaw : 1;
     const multiplierSource =
       (rawTuning as { multiplierSource?: unknown }).multiplierSource === "manual"
         ? "manual"
         : "auto";
-    if (multiplier === 1 && weeklyReserve === 0) continue;
-    out[email] = { multiplier, weeklyReserve, multiplierSource };
+    if (multiplier === 1 && weeklyReserve === 0 && priority === 1) continue;
+    out[email] = { multiplier, weeklyReserve, priority, multiplierSource };
   }
   return out;
 }
@@ -330,6 +339,7 @@ export function getAccountTuning(state: AutoState, email: string): AccountTuning
     state.accountTuning[email.trim().toLowerCase()] ?? {
       multiplier: 1,
       weeklyReserve: 0,
+      priority: 1,
       multiplierSource: "auto",
     }
   );
@@ -350,13 +360,18 @@ export function setAccountTuning(
       patch.weeklyReserve !== undefined
         ? patch.weeklyReserve
         : previous.weeklyReserve,
+    priority: patch.priority !== undefined ? patch.priority : previous.priority,
     multiplierSource:
       patch.multiplier !== undefined
         ? (patch.multiplierSource ?? "manual")
         : previous.multiplierSource,
   };
   const next = { ...current.accountTuning };
-  if (nextTuning.multiplier === 1 && nextTuning.weeklyReserve === 0) {
+  if (
+    nextTuning.multiplier === 1 &&
+    nextTuning.weeklyReserve === 0 &&
+    nextTuning.priority === 1
+  ) {
     delete next[key];
   } else {
     next[key] = nextTuning;
@@ -382,9 +397,14 @@ export function setDetectedPlan(
     const nextTuning: AccountTuning = {
       multiplier,
       weeklyReserve: tuning.weeklyReserve,
+      priority: tuning.priority,
       multiplierSource: "auto",
     };
-    if (nextTuning.multiplier === 1 && nextTuning.weeklyReserve === 0) {
+    if (
+      nextTuning.multiplier === 1 &&
+      nextTuning.weeklyReserve === 0 &&
+      nextTuning.priority === 1
+    ) {
       delete tuningMap[key];
     } else {
       tuningMap[key] = nextTuning;
