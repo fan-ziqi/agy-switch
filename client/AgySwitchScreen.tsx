@@ -69,10 +69,6 @@ function baseName(p: string): string {
   return parts.length ? parts[parts.length - 1] : "-";
 }
 
-function initialOf(email: string | null): string {
-  return (email || "?").slice(0, 1).toUpperCase();
-}
-
 function QuotaBar({
   value,
   color,
@@ -1063,15 +1059,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         color: theme.colors.foregroundMuted,
         fontSize: 9.5,
       },
-      avatar: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        backgroundColor: theme.colors.surface2,
-        alignItems: "center" as const,
-        justifyContent: "center" as const,
-      },
-      avatarText: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" as const },
       email: { color: theme.colors.foreground, fontSize: 13.5, fontWeight: "600" as const },
       usingBadge: {
         borderColor: theme.colors.statusSuccess,
@@ -1681,9 +1668,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         onDragMove={moveAccountDrag}
                         onDragEnd={finishAccountDrag}
                       />
-                      <View style={styles.avatar}>
-                        <Text style={styles.avatarText}>{initialOf(account.email)}</Text>
-                      </View>
                       <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
                         <View
                           style={{
