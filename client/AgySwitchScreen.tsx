@@ -367,6 +367,7 @@ function AccountTuningEditor({
   priority,
   planTier,
   metaText,
+  compact,
   theme,
   disabled,
   onSave,
@@ -377,6 +378,7 @@ function AccountTuningEditor({
   priority: number;
   planTier: string | null;
   metaText: string;
+  compact: boolean;
   theme: PluginScreenProps["theme"];
   disabled?: boolean;
   onSave: (input: {
@@ -431,8 +433,8 @@ function AccountTuningEditor({
       style={{
         flexDirection: "row",
         alignItems: "center",
-        flexWrap: "nowrap",
-        gap: 8,
+        flexWrap: compact ? "wrap" : "nowrap",
+        gap: compact ? 6 : 8,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -464,7 +466,15 @@ function AccountTuningEditor({
           style={inputStyle}
         />
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 5,
+          flexShrink: 1,
+          flexWrap: compact ? "wrap" : "nowrap",
+        }}
+      >
         <View
           style={{
             borderColor: theme.colors.border,
@@ -510,7 +520,7 @@ function AccountTuningEditor({
       </View>
       <Text
         style={{ flexShrink: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize: 9.5 }}
-        numberOfLines={1}
+        numberOfLines={compact ? undefined : 1}
       >
         {metaText}
       </Text>
@@ -1788,6 +1798,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       priority={account.priority ?? 1}
                       planTier={account.planTier ?? null}
                       metaText={`${fmtAdded(account.addedAt)}${account.fresh ? "" : " · 缓存"} · ${fmtAgo(account.at)}`}
+                      compact={layout.compact}
                       theme={theme}
                       disabled={accountTuningMutation.isPending}
                       onSave={(input) => accountTuningMutation.mutate(input)}
