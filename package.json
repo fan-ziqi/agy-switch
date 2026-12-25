@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "files": [
     "paseo-plugin.json",
+    "assets/",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
     "INSTALL.md",
