@@ -58,6 +58,12 @@ function fmtAgo(ms: number | null): string {
   return `${Math.floor(hours / 24)} 天前`;
 }
 
+function fmtAdded(ms: number | null): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${d.getMonth() + 1}月${d.getDate()}日添加`;
+}
+
 function baseName(p: string): string {
   const parts = p.split("/").filter(Boolean);
   return parts.length ? parts[parts.length - 1] : "-";
@@ -1655,9 +1661,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               <View style={styles.columnHeader}>
                 <View style={{ gap: 2 }}>
                   <Text style={styles.sectionTitle}>账号</Text>
-                  <Text style={styles.faint} numberOfLines={1}>
-                    {ordered.length} 个账号{current ? ` · 当前 ${current}` : ""}
-                  </Text>
                 </View>
               </View>
               {ordered.length === 0 ? (
@@ -1722,6 +1725,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             </View>
                           ) : null}
                         </View>
+                        <Text style={styles.faint} numberOfLines={1}>
+                          {fmtAdded(account.addedAt)}
+                          {account.fresh ? "" : " · 缓存"} · {fmtAgo(account.at)}
+                        </Text>
                       </View>
                       <View style={styles.cardActions}>
                         {mode !== "manual" ? (
