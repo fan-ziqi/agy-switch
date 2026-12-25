@@ -1096,10 +1096,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         alignItems: "center" as const,
         gap: 3,
       },
-      autoMiniLabel: {
-        color: theme.colors.foregroundMuted,
-        fontSize: 9.5,
-      },
       email: { color: theme.colors.foreground, fontSize: 13.5, fontWeight: "600" as const },
       usingBadge: {
         borderColor: theme.colors.statusSuccess,
@@ -1740,7 +1736,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       <View style={styles.cardActions}>
                         {mode !== "manual" ? (
                           <View style={styles.autoInline}>
-                            <Text style={styles.autoMiniLabel}>参与</Text>
                             <Toggle
                               checked={participating}
                               disabled={participationMutation.isPending}
