@@ -2,6 +2,7 @@ import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plug
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { AccountQuotaPill, setAccountScreenOpener } from "./client/AccountQuotaPill";
 import { AgySwitchScreen } from "./client/AgySwitchScreen";
+import { messages } from "./client/messages";
 
 function AgySwitchItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
   return (
@@ -17,17 +18,17 @@ export default function contribute(client: PluginClientContext) {
   setAccountScreenOpener(client.openScreen);
   const stopScreen = client.addScreen({
     id: "main",
-    title: "Antigravity账号管理工具",
+    title: messages.message("app.title"),
     Component: AgySwitchScreen,
   });
   const stopSidebar = client.addSidebarHeaderItem({
     id: "main",
-    title: "Antigravity账号管理工具",
+    title: messages.message("app.title"),
     Component: AgySwitchItem,
   });
   const stopOpenCommand = client.addCommandCenterItem({
     id: "open-agy-switch",
-    title: "Antigravity账号管理工具",
+    title: messages.message("app.title"),
     icon: "RefreshCw",
     context: "global",
     onSelect({ openScreen }) {
@@ -36,7 +37,7 @@ export default function contribute(client: PluginClientContext) {
   });
   const stopBindCommand = client.addCommandCenterItem({
     id: "bind-session-account",
-    title: "为当前会话固定 Antigravity 账号",
+    title: messages.message("app.pinCommand"),
     icon: "Pin",
     context: "agent",
     onSelect({ agent, openScreen }) {
@@ -45,7 +46,7 @@ export default function contribute(client: PluginClientContext) {
   });
   const stopPill = client.addComposerPillItem({
     id: "account-quota",
-    title: "Antigravity 账号与额度",
+    title: messages.message("app.pillTitle"),
     Component: AccountQuotaPill,
   });
   return () => {

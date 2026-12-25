@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { accountsListRpc, accountsRefreshRpc, sessionsListRpc } from "../shared/agy";
 import { agySettings } from "../shared/settings";
+import { useT, type Translate } from "./messages";
 
 const SESSIONS_KEY = ["agy-switch", "sessions", false] as const;
 const ACCOUNTS_KEY = ["agy-switch", "accounts"] as const;
@@ -20,8 +21,8 @@ export function setAccountScreenOpener(opener: PluginClientContext["openScreen"]
   openAccountScreen = opener;
 }
 
-function shortEmail(email: string | null, max = 8): string {
-  if (!email) return "账号未知";
+function shortEmail(email: string | null, max = 8, t: Translate): string {
+  if (!email) return t("common.unknownAccount");
   const local = email.split("@")[0];
   return local.length <= max ? local : local.slice(0, max);
 }
@@ -36,27 +37,37 @@ function compactPct(value: number | null, disabled: boolean): string {
   return `${Math.round(value)}`;
 }
 
-function fmtReset(reset: number | null): string {
-  if (reset === null) return "重置时间未知";
+function fmtReset(reset: number | null, t: Translate): string {
+  if (reset === null) return t("pill.resetUnknown");
   const ms = reset - Date.now();
-  if (ms <= 0) return "已重置";
+  if (ms <= 0) return t("common.reset");
   const minutes = Math.ceil(ms / 60_000);
-  if (minutes < 60) return `${minutes} 分钟后重置`;
+  if (minutes < 60) return t("pill.resetMinutes", { minutes });
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (hours < 24) return `${hours} 小时${rest ? ` ${rest} 分` : ""}后重置`;
+  if (hours < 24) {
+    return rest
+      ? t("pill.resetHoursMinutes", { hours, minutes: rest })
+      : t("pill.resetHours", { hours });
+  }
   const days = Math.floor(hours / 24);
   const restHours = hours % 24;
-  return `${days} 天${restHours ? ` ${restHours} 小时` : ""}后重置`;
+  return restHours
+    ? t("pill.resetDaysHours", { days, hours: restHours })
+    : t("pill.resetDays", { days });
 }
 
-function fmtAgo(at: number | null): string {
-  if (at === null) return "尚未刷新";
+function fmtAgo(at: number | null, t: Translate): string {
+  if (at === null) return t("pill.agoNever");
   const diff = Date.now() - at;
-  if (diff < 60_000) return "刚刚刷新";
-  if (diff < 60 * 60_000) return `${Math.floor(diff / 60_000)} 分钟前刷新`;
-  if (diff < 24 * 60 * 60_000) return `${Math.floor(diff / (60 * 60_000))} 小时前刷新`;
-  return `${Math.floor(diff / (24 * 60 * 60_000))} 天前刷新`;
+  if (diff < 60_000) return t("pill.agoJustNow");
+  if (diff < 60 * 60_000) {
+    return t("pill.agoMinutes", { count: Math.floor(diff / 60_000) });
+  }
+  if (diff < 24 * 60 * 60_000) {
+    return t("pill.agoHours", { count: Math.floor(diff / (60 * 60_000)) });
+  }
+  return t("pill.agoDays", { count: Math.floor(diff / (24 * 60 * 60_000)) });
 }
 
 function usePillData(agentId: string) {
@@ -95,24 +106,29 @@ export function AccountQuotaPill({
   agentId,
   openPopover,
 }: PluginComposerPillItemProps) {
+  const { t } = useT();
   const { session, email, account } = usePillData(agentId);
   if (!session) return null;
 
   // Composer pills truncate at roughly 18 characters, so keep the visible
   // label short; the popover carries the full email and every quota window.
   const quota = account
-    ? `5h${compactPct(account.five, account.fiveDisabled)} 周${compactPct(
-        account.weekly,
-        account.weeklyDisabled,
-      )}`
-    : "额度未知";
-  const label = `${shortEmail(email)} ${quota}`;
+    ? t("pill.compactQuota", {
+        five: compactPct(account.five, account.fiveDisabled),
+        weekly: compactPct(account.weekly, account.weeklyDisabled),
+      })
+    : t("pill.quotaUnknown");
+  const label = `${shortEmail(email, 8, t)} ${quota}`;
   const title = [
-    email ?? "账号未知",
-    session.boundAccount ? "固定绑定" : null,
-    `5h 剩余 ${account ? fmtPct(account.five) : "未知"}`,
-    `周剩余 ${account ? fmtPct(account.weekly) : "未知"}`,
-    session.quotaError ? "检测到额度报错" : null,
+    email ?? t("common.unknownAccount"),
+    session.boundAccount ? t("pill.fixedBind") : null,
+    t("pill.remaining5h", {
+      value: account ? fmtPct(account.five) : t("common.unknown"),
+    }),
+    t("pill.remainingWeekly", {
+      value: account ? fmtPct(account.weekly) : t("common.unknown"),
+    }),
+    session.quotaError ? t("pill.quotaError") : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -140,6 +156,7 @@ function QuotaBar({
   reset: number | null;
   theme: PluginComposerPillPopoverProps["theme"];
 }) {
+  const { t } = useT();
   const remaining = value === null ? 0 : Math.max(0, Math.min(100, value));
   const color = disabled
     ? theme.colors.foregroundMuted
@@ -162,7 +179,11 @@ function QuotaBar({
             fontWeight: "700",
           }}
         >
-          {disabled ? "不可用" : value === null ? "—" : `剩余 ${Math.round(value)}%`}
+          {disabled
+            ? t("common.unavailable")
+            : value === null
+              ? "—"
+              : t("pill.remaining", { value: Math.round(value) })}
         </Text>
       </View>
       <View
@@ -184,7 +205,7 @@ function QuotaBar({
         />
       </View>
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>
-        {disabled ? "该窗口当前不可用" : fmtReset(reset)}
+        {disabled ? t("pill.windowUnavailable") : fmtReset(reset, t)}
       </Text>
     </View>
   );
@@ -196,6 +217,7 @@ export function AccountDetailPopover({
   layout,
   openScreen,
 }: PluginComposerPillPopoverProps) {
+  const { t } = useT();
   const { session, email, account, current } = usePillData(agentId);
   const settings = useSettings(agySettings);
   const showClaudeUsage =
@@ -204,12 +226,12 @@ export function AccountDetailPopover({
   const queryClient = useQueryClient();
   const toast = useToast();
   const refreshMutation = useMutation({
-    mutationFn: (target: string) => refreshAccount({ email: target }),
+    mutationFn: (target: string) => refreshAccount({ email: target, refreshPlan: true }),
     onSuccess: (data) => {
       queryClient.setQueryData(ACCOUNTS_KEY, data);
-      toast.show("额度已刷新", { variant: "success" });
+      toast.show(t("pill.refreshed"), { variant: "success" });
     },
-    onError: (error) => toast.error(`刷新失败：${String(error)}`),
+    onError: (error) => toast.error(t("toast.refreshFailed", { error: String(error) })),
   });
 
   const navigate = (input: Parameters<NonNullable<typeof openScreen>>[0]) => {
@@ -221,17 +243,17 @@ export function AccountDetailPopover({
     return (
       <View style={{ padding: 16 }}>
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>
-          这不是 Antigravity 会话。
+          {t("pill.notAntigravity")}
         </Text>
       </View>
     );
   }
 
   const source = session.boundAccount
-    ? "固定绑定"
+    ? t("pill.sourcePinned")
     : session.account
-      ? "会话账号"
-      : "会话账号未识别";
+      ? t("pill.sourceSession")
+      : t("pill.sourceUnknown");
   const mismatch =
     session.boundAccount && session.account && session.boundAccount !== session.account;
 
@@ -246,23 +268,27 @@ export function AccountDetailPopover({
             style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "700" }}
             numberOfLines={2}
           >
-            {email ?? "账号未知"}
+            {email ?? t("common.unknownAccount")}
           </Text>
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
             {source}
-            {mismatch ? ` · 日志显示 ${session.account}` : ""}
-            {session.quotaError ? " · 检测到额度报错" : ""}
-            {account ? ` · ${fmtAgo(account.at)}` : ""}
+            {mismatch ? t("pill.logShows", { account: session.account }) : ""}
+            {session.quotaError ? t("pill.quotaErrorSuffix") : ""}
+            {account ? ` · ${fmtAgo(account.at, t)}` : ""}
           </Text>
           {!email && current ? (
             <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
-              当前全局登录：{current}
+              {t("pill.currentGlobal", { account: current })}
             </Text>
           ) : null}
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={email ? `刷新 ${email} 的额度` : "刷新额度"}
+          accessibilityLabel={
+            email
+              ? t("pill.refreshA11yEmail", { email })
+              : t("pill.refreshA11y")
+          }
           disabled={!email || refreshMutation.isPending}
           onPress={() => {
             if (email) refreshMutation.mutate(email);
@@ -296,14 +322,14 @@ export function AccountDetailPopover({
         }}
       >
         <QuotaBar
-          label="Gemini 5 小时"
+          label={t("pill.gemini5h")}
           value={account?.five ?? null}
           disabled={account?.fiveDisabled ?? false}
           reset={account?.fiveReset ?? null}
           theme={theme}
         />
         <QuotaBar
-          label="Gemini 每周"
+          label={t("pill.geminiWeekly")}
           value={account?.weekly ?? null}
           disabled={account?.weeklyDisabled ?? false}
           reset={account?.weeklyReset ?? null}
@@ -312,14 +338,14 @@ export function AccountDetailPopover({
         {showClaudeUsage ? (
           <>
             <QuotaBar
-              label="Claude/GPT 5 小时"
+              label={t("pill.claude5h")}
               value={account?.thirdFive ?? null}
               disabled={account?.thirdFiveDisabled ?? false}
               reset={account?.thirdFiveReset ?? null}
               theme={theme}
             />
             <QuotaBar
-              label="Claude/GPT 每周"
+              label={t("pill.claudeWeekly")}
               value={account?.thirdWeekly ?? null}
               disabled={account?.thirdWeeklyDisabled ?? false}
               reset={account?.thirdWeeklyReset ?? null}
@@ -331,14 +357,14 @@ export function AccountDetailPopover({
 
       {!account ? (
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
-          这个账号还没有额度数据，可在账号面板刷新后再看。
+          {t("pill.noData")}
         </Text>
       ) : null}
 
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="为当前会话固定账号"
+          accessibilityLabel={t("pill.pinCurrentA11y")}
           onPress={() =>
             navigate({ screenId: "main", params: { bindAgentId: agentId } })
           }
@@ -358,12 +384,12 @@ export function AccountDetailPopover({
               fontWeight: "700",
             }}
           >
-            固定账号
+            {t("pill.pinAccount")}
           </Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="打开 Antigravity 账号面板"
+          accessibilityLabel={t("pill.openPanelA11y")}
           onPress={() => navigate({ screenId: "main" })}
           style={({ pressed }) => ({
             flex: 1,
@@ -374,7 +400,9 @@ export function AccountDetailPopover({
             opacity: pressed ? 0.7 : 1,
           })}
         >
-          <Text style={{ color: theme.colors.foreground, fontSize: 12 }}>账号面板</Text>
+          <Text style={{ color: theme.colors.foreground, fontSize: 12 }}>
+            {t("pill.accountPanel")}
+          </Text>
         </Pressable>
       </View>
     </ScrollView>

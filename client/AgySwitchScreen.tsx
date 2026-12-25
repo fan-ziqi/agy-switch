@@ -18,6 +18,7 @@ import {
   sessionsResumeRpc,
 } from "../shared/agy";
 import { agySettings } from "../shared/settings";
+import { useT, type Translate } from "./messages";
 
 const REFRESH_PRESETS = [5, 15, 30, 60, 120, 300, 720, 1440];
 
@@ -47,21 +48,21 @@ function fmtCompact(ms: number | null): string {
   return `${Math.floor(hours / 24)}d${hours % 24}h`;
 }
 
-function fmtAgo(ms: number | null): string {
+function fmtAgo(ms: number | null, t: Translate): string {
   if (!ms) return "-";
   const diff = Date.now() - ms;
-  if (diff < 60_000) return "刚刚";
+  if (diff < 60_000) return t("time.justNow");
   const minutes = Math.floor(diff / 60_000);
-  if (minutes < 60) return `${minutes} 分钟前`;
+  if (minutes < 60) return t("time.minutesAgo", { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  return `${Math.floor(hours / 24)} 天前`;
+  if (hours < 24) return t("time.hoursAgo", { count: hours });
+  return t("time.daysAgo", { count: Math.floor(hours / 24) });
 }
 
-function fmtAdded(ms: number | null): string {
+function fmtAdded(ms: number | null, t: Translate): string {
   if (!ms) return "";
   const d = new Date(ms);
-  return `${d.getMonth() + 1}月${d.getDate()}日添加`;
+  return t("account.addedOn", { month: d.getMonth() + 1, day: d.getDate() });
 }
 
 function baseName(p: string): string {
@@ -103,6 +104,7 @@ function QuotaTile({
   theme: PluginScreenProps["theme"];
   compact?: boolean;
 }) {
+  const { t } = useT();
   const expired = !disabled && reset !== null && reset <= Date.now();
   const empty = !disabled && !expired && value !== null && value <= 0;
   const color = disabled || expired
@@ -113,9 +115,9 @@ function QuotaTile({
         ? theme.colors.statusWarning
         : theme.colors.accent;
   const hint = disabled
-    ? "不可用"
+    ? t("common.unavailable")
     : expired
-      ? "已重置"
+      ? t("common.reset")
       : reset === null
         ? "—"
         : `${fmtClock(reset)} · ${fmtCompact(reset)}`;
@@ -396,6 +398,7 @@ function AccountTuningEditor({
     priority?: number;
   }) => void;
 }) {
+  const { t } = useT();
   const [reserveDraft, setReserveDraft] = useState(formatTuningNumber(weeklyReserve));
   const [priorityDraft, setPriorityDraft] = useState(formatTuningNumber(priority));
   useEffect(() => {
@@ -447,9 +450,11 @@ function AccountTuningEditor({
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>周保留线</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>
+          {t("account.tuning.weeklyReserve")}
+        </Text>
         <TextInput
-          accessibilityLabel={`${email} 周额度保留线`}
+          accessibilityLabel={t("account.tuning.weeklyReserveA11y", { email })}
           value={reserveDraft}
           onChangeText={setReserveDraft}
           onBlur={save}
@@ -462,9 +467,11 @@ function AccountTuningEditor({
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>%</Text>
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>优先级</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>
+          {t("account.tuning.priority")}
+        </Text>
         <TextInput
-          accessibilityLabel={`${email} 优先级`}
+          accessibilityLabel={t("account.tuning.priorityA11y", { email })}
           value={priorityDraft}
           onChangeText={setPriorityDraft}
           onBlur={save}
@@ -502,7 +509,7 @@ function AccountTuningEditor({
             }}
             numberOfLines={1}
           >
-            {planTier ?? "套餐未识别"}
+            {planTier ?? t("plan.unknown")}
           </Text>
         </View>
         <View
@@ -551,6 +558,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const setAutoAccount = useRpc(autoSetAccountRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
+  const { t } = useT();
 
   const [showClosed, setShowClosed] = useState(false);
   const [sessionFilter, setSessionFilter] = useState("all");
@@ -594,7 +602,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const showClaudeUsage =
     settings.status === "ready" ? settings.values.showClaudeUsage : true;
   const reloadPrompt =
-    settings.status === "ready" ? settings.values.reloadPrompt : "继续";
+    settings.status === "ready" ? settings.values.reloadPrompt : t("common.continue");
   const accountOrderSetting =
     settings.status === "ready" ? settings.values.accountOrder : [];
   const mode = autoQuery.data?.mode ?? "manual";
@@ -612,9 +620,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       .save({ ...settings.values, refreshIntervalMinutes: minutes }, settings.revision)
       .then((ok) => {
         if (ok) {
-          toast.show(`自动刷新间隔已设为 ${minutes} 分钟`, { variant: "success" });
+          toast.show(t("toast.intervalSet", { minutes }), { variant: "success" });
         } else {
-          toast.error(settings.saveError ?? "刷新间隔保存失败");
+          toast.error(settings.saveError ?? t("toast.intervalSaveFailed"));
         }
       });
   };
@@ -624,22 +632,22 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       .save({ ...settings.values, showClaudeUsage: value }, settings.revision)
       .then((ok) => {
         if (ok) {
-          toast.show(value ? "已显示 Claude 用量" : "已隐藏 Claude 用量", {
+          toast.show(value ? t("toast.claudeShown") : t("toast.claudeHidden"), {
             variant: "success",
           });
         } else {
-          toast.error(settings.saveError ?? "Claude 用量开关保存失败");
+          toast.error(settings.saveError ?? t("toast.claudeSaveFailed"));
         }
       });
   };
   const persistReloadPrompt = (value: string) => {
     if (settings.status !== "ready" || settings.saving) return;
-    const next = value.trim() || "继续";
+    const next = value.trim() || t("common.continue");
     if (next === settings.values.reloadPrompt) return;
     void settings
       .save({ ...settings.values, reloadPrompt: next }, settings.revision)
       .then((ok) => {
-        if (!ok) toast.error(settings.saveError ?? "重载内容保存失败");
+        if (!ok) toast.error(settings.saveError ?? t("toast.reloadPromptSaveFailed"));
       });
   };
   const saveAccountOrder = (emails: string[]) => {
@@ -650,7 +658,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       .then((ok) => {
         if (!ok) {
           setDragOrder(null);
-          toast.error(settings.saveError ?? "账号排序保存失败");
+          toast.error(settings.saveError ?? t("toast.orderSaveFailed"));
         }
       });
   };
@@ -667,9 +675,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     },
     onSuccess: (data) => {
       queryClient.setQueryData(["agy-switch", "accounts"], data);
-      toast.show("额度与套餐已刷新", { variant: "success" });
+      toast.show(t("toast.refreshSuccess"), { variant: "success" });
     },
-    onError: (error) => toast.error(`刷新失败：${String(error)}`),
+    onError: (error) => toast.error(t("toast.refreshFailed", { error: String(error) })),
   });
 
   const switchMutation = useMutation({
@@ -742,20 +750,35 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         queryClient.invalidateQueries({ queryKey: ["agy-switch", "accounts"] });
         queryClient.invalidateQueries({ queryKey: ["agy-switch", "sessions"] });
         queryClient.invalidateQueries({ queryKey: ["agy-switch", "auto"] });
-        const quota = quotaFive !== null ? ` · 5h ${Math.round(quotaFive)}%` : "";
-        const reload = reloaded > 0 ? `，重载 ${reloaded}` : "";
-        const resumeText = resumed > 0 ? `，继续 ${resumed}` : "";
+        const quota =
+          quotaFive !== null
+            ? t("toast.switchQuota", { value: Math.round(quotaFive) })
+            : "";
+        const reload =
+          reloaded > 0 ? t("toast.switchReloaded", { count: reloaded }) : "";
+        const resumeText =
+          resumed > 0 ? t("toast.switchResumed", { count: resumed }) : "";
         const staleHint =
-          runningStale > 0 ? `（另有 ${runningStale} 个运行中旧账号会话，空闲后将自动重载）` : "";
-        const warn = quotaFailed ? "（额度校验超时，可手动刷新）" : "";
-        toast.show(`已切换：${result.current}${quota}${reload}${resumeText}${staleHint}${warn}`, {
-          variant: quotaFailed ? "warning" : "success",
-        });
+          runningStale > 0
+            ? t("toast.switchRunningStale", { count: runningStale })
+            : "";
+        const warn = quotaFailed ? t("toast.switchQuotaTimeout") : "";
+        toast.show(
+          t("toast.switchSuccess", {
+            current: result.current ?? "",
+            quota,
+            reload,
+            resume: resumeText,
+            stale: staleHint,
+            warn,
+          }),
+          { variant: quotaFailed ? "warning" : "success" },
+        );
       } else {
-        toast.error(`切换失败：${result.error ?? "unknown"}`);
+        toast.error(t("toast.switchFailed", { error: result.error ?? t("common.unknown") }));
       }
     },
-    onError: (error) => toast.error(`切换失败：${String(error)}`),
+    onError: (error) => toast.error(t("toast.switchFailed", { error: String(error) })),
   });
 
   const modeMutation = useMutation({
@@ -766,24 +789,26 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     onSuccess: (data) => {
       queryClient.setQueryData(["agy-switch", "auto"], data);
       const labels: Record<string, string> = {
-        manual: "手动模式",
-        auto: "自动切号模式",
-        loadbalance: "负载均衡模式",
+        manual: t("mode.manualFull"),
+        auto: t("mode.autoFull"),
+        loadbalance: t("mode.loadbalanceFull"),
       };
-      toast.show(`已切换到${labels[data.mode] ?? data.mode}`, { variant: "success" });
+      toast.show(t("toast.modeSwitched", { mode: labels[data.mode] ?? data.mode }), {
+        variant: "success",
+      });
       queryClient.invalidateQueries({ queryKey: ["agy-switch", "auto"] });
       queryClient.invalidateQueries({ queryKey: ["agy-switch", "sessions"] });
     },
-    onError: (error) => toast.error(`切换模式失败：${String(error)}`),
+    onError: (error) => toast.error(t("toast.modeSwitchFailed", { error: String(error) })),
   });
 
   const participationMutation = useMutation({
     mutationFn: (input: { email: string; enabled: boolean }) => setAutoAccount(input),
     onSuccess: (data) => {
       queryClient.setQueryData(["agy-switch", "auto"], data);
-      toast.show("账号参与状态已更新", { variant: "success" });
+      toast.show(t("toast.participationUpdated"), { variant: "success" });
     },
-    onError: (error) => toast.error(`更新失败：${String(error)}`),
+    onError: (error) => toast.error(t("toast.updateFailed", { error: String(error) })),
   });
   const accountTuningMutation = useMutation({
     mutationFn: (input: {
@@ -793,9 +818,12 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     }) => setAccountTuning(input),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["agy-switch", "accounts"] });
-      toast.show(`已保存 ${data.email.split("@")[0]} 的账号配置`, { variant: "success" });
+      toast.show(t("toast.tuningSaved", { account: data.email.split("@")[0] }), {
+        variant: "success",
+      });
     },
-    onError: (error) => toast.error(`保存账号配置失败：${String(error)}`),
+    onError: (error) =>
+      toast.error(t("toast.tuningSaveFailed", { error: String(error) })),
   });
 
   const reloadMutation = useMutation({
@@ -827,17 +855,24 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       return aggregate;
     },
     onSuccess: (result) => {
-      const parts = [`重载 ${result.reloaded.length}/${result.reloaded.length + result.failed.length}`];
-      if (result.resumed.length) parts.push(`继续 ${result.resumed.length}`);
+      const parts = [
+        t("toast.reloadSummary", {
+          done: result.reloaded.length,
+          total: result.reloaded.length + result.failed.length,
+        }),
+      ];
+      if (result.resumed.length) {
+        parts.push(t("toast.reloadResumed", { count: result.resumed.length }));
+      }
       const failures = result.failed.length + result.resumeFailed.length;
-      if (failures) parts.push(`失败 ${failures}`);
+      if (failures) parts.push(t("toast.reloadFailedCount", { count: failures }));
       const text = parts.join(" · ");
       if (failures) toast.show(text, { variant: "warning" });
       else toast.show(text, { variant: "success" });
       setSelected(new Set());
       queryClient.invalidateQueries({ queryKey: ["agy-switch", "sessions"] });
     },
-    onError: (error) => toast.error(`重载失败：${String(error)}`),
+    onError: (error) => toast.error(t("toast.reloadFailed", { error: String(error) })),
   });
 
   const bindMutation = useMutation({
@@ -847,40 +882,47 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       queryClient.invalidateQueries({ queryKey: ["agy-switch", "sessions"] });
       queryClient.invalidateQueries({ queryKey: ["agy-switch", "auto"] });
       if (!result.ok) {
-        toast.error(`绑定失败：${result.error ?? "unknown"}`);
+        toast.error(t("toast.bindFailed", { error: result.error ?? t("common.unknown") }));
         return;
       }
       setBindingSessionId(null);
       if (result.error) {
         toast.show(
           result.boundAccount
-            ? `已固定到 ${result.boundAccount}，但重载失败：${result.error}`
-            : `已取消固定，但重载失败：${result.error}`,
+            ? t("toast.bindFailedWithReload", {
+                account: result.boundAccount,
+                error: result.error,
+              })
+            : t("toast.unbindFailedWithReload", { error: result.error }),
           { variant: "warning" },
         );
         return;
       }
       if (result.boundAccount) {
         if (result.reloaded) {
-          toast.show(`已固定到 ${result.boundAccount} 并重载会话`, { variant: "success" });
+          toast.show(t("toast.pinnedReloaded", { account: result.boundAccount }), {
+            variant: "success",
+          });
         } else if (result.pendingReload) {
-          toast.show(`已固定到 ${result.boundAccount}（会话运行中，空闲后将自动重载）`, {
+          toast.show(t("toast.pinnedPending", { account: result.boundAccount }), {
             variant: "success",
           });
         } else {
-          toast.show(`已固定到 ${result.boundAccount}`, { variant: "success" });
+          toast.show(t("toast.pinned", { account: result.boundAccount }), {
+            variant: "success",
+          });
         }
       } else if (result.reloaded) {
-        toast.show("已取消固定并重载回全局账号", { variant: "success" });
+        toast.show(t("toast.unpinnedReloaded"), { variant: "success" });
       } else if (result.pendingReload) {
-        toast.show("已取消固定（会话运行中，空闲后将自动切回全局账号）", {
+        toast.show(t("toast.unpinnedPending"), {
           variant: "success",
         });
       } else {
-        toast.show("已取消固定，恢复跟随全局账号", { variant: "success" });
+        toast.show(t("toast.unpinned"), { variant: "success" });
       }
     },
-    onError: (error) => toast.error(`绑定失败：${String(error)}`),
+    onError: (error) => toast.error(t("toast.bindFailed", { error: String(error) })),
   });
 
   const styles = useMemo(
@@ -1326,7 +1368,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const sessionCountByAccount = (() => {
     const counts = new Map<string, number>();
     for (const session of sessions) {
-      const email = session.boundAccount ?? session.account ?? "未识别";
+      const email = session.boundAccount ?? session.account ?? t("common.unrecognized");
       counts.set(email, (counts.get(email) ?? 0) + 1);
     }
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
@@ -1375,7 +1417,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       return Boolean(session.boundAccount) && session.bindingSource !== "loadbalance";
     }
     if (sessionFilter.startsWith("model:")) {
-      return (session.model ?? "模型未知") === sessionFilter.slice("model:".length);
+      return (
+        (session.model ?? t("session.modelUnknown")) ===
+        sessionFilter.slice("model:".length)
+      );
     }
     if (sessionFilter === "quotaError") return session.quotaError;
     if (sessionFilter === "pending") return isBoundPending(session);
@@ -1385,7 +1430,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     }
     if (sessionFilter.startsWith("account:")) {
       return (
-        (session.boundAccount ?? session.account ?? "未识别") ===
+        (session.boundAccount ?? session.account ?? t("common.unrecognized")) ===
         sessionFilter.slice("account:".length)
       );
     }
@@ -1469,11 +1514,15 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         >
           <View style={styles.header}>
             <View style={{ flex: 1, gap: 5 }}>
-              <Text style={styles.title}>Antigravity账号管理工具</Text>
+              <Text style={styles.title}>{t("app.title")}</Text>
               <Text style={styles.faint}>
-                上次探测 {lastProbe ? `${fmtClock(lastProbe)} · ${fmtAgo(lastProbe)}` : "尚未探测"}
+                {lastProbe
+                  ? t("header.lastProbe", {
+                      time: `${fmtClock(lastProbe)} · ${fmtAgo(lastProbe, t)}`,
+                    })
+                  : t("header.neverProbed")}
                 {" · "}
-                自动刷新每 {refreshMinutes} 分钟
+                {t("header.autoRefreshEvery", { minutes: refreshMinutes })}
               </Text>
             </View>
           </View>
@@ -1485,13 +1534,13 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 size={14}
                 color={theme.colors.accent}
               />
-              <Text style={styles.controlLabel}>模式</Text>
+              <Text style={styles.controlLabel}>{t("control.mode")}</Text>
               <View style={styles.segment}>
                 {(
                   [
-                    ["manual", "手动"],
-                    ["auto", "自动切号"],
-                    ["loadbalance", "负载均衡"],
+                    ["manual", t("mode.manual")],
+                    ["auto", t("mode.auto")],
+                    ["loadbalance", t("mode.loadbalance")],
                   ] as const
                 ).map(([value, label]) => {
                   const active = mode === value;
@@ -1500,7 +1549,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       key={value}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
-                      accessibilityLabel={`切换到${label}模式`}
+                      accessibilityLabel={t("control.switchModeA11y", { mode: label })}
                       disabled={modeMutation.isPending}
                       onPress={() => {
                         if (active) return;
@@ -1528,7 +1577,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                     size={14}
                     color={guardEnabled ? theme.colors.accent : theme.colors.foregroundMuted}
                   />
-                  <Text style={styles.controlLabel}>锁定当前账号</Text>
+                  <Text style={styles.controlLabel}>{t("control.lockCurrent")}</Text>
                   <Toggle
                     checked={guardEnabled}
                     disabled={modeMutation.isPending}
@@ -1557,7 +1606,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 size={14}
                 color={showClaudeUsage ? theme.colors.accent : theme.colors.foregroundMuted}
               />
-              <Text style={styles.controlLabel}>Claude 用量</Text>
+              <Text style={styles.controlLabel}>{t("control.claudeUsage")}</Text>
               <Toggle
                 checked={showClaudeUsage}
                 disabled={settings.status !== "ready" || settings.saving}
@@ -1574,7 +1623,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             <View style={styles.controlDivider} />
 
             <View style={styles.refreshControl}>
-              <Text style={styles.faint}>自动刷新</Text>
+              <Text style={styles.faint}>{t("control.autoRefresh")}</Text>
               <View style={styles.segment}>
                 {REFRESH_PRESETS.map((minutes) => {
                   const active = refreshMinutes === minutes;
@@ -1582,7 +1631,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                     <Pressable
                       key={minutes}
                       accessibilityRole="button"
-                      accessibilityLabel={`每 ${minutes} 分钟自动刷新`}
+                      accessibilityLabel={t("control.refreshEveryA11y", { minutes })}
                       disabled={settings.status !== "ready" || settings.saving}
                       onPress={() => saveInterval(minutes)}
                       style={[styles.segmentItem, active ? styles.segmentItemActive : null]}
@@ -1602,7 +1651,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             </View>
             <IconButton
               icon="RotateCw"
-              label="刷新所有账号额度"
+              label={t("control.refreshAll")}
               disabled={busy}
               color={theme.colors.foreground}
               background={theme.colors.surface2}
@@ -1614,11 +1663,15 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={showControlInfo ? "收起控制详情" : "展开控制详情"}
+              accessibilityLabel={
+                showControlInfo ? t("control.detailsCollapse") : t("control.detailsExpand")
+              }
               onPress={() => setShowControlInfo((value) => !value)}
               style={({ pressed }) => [styles.controlInfoBtn, { opacity: pressed ? 0.7 : 1 }]}
             >
-              <Text style={styles.controlInfoText}>{showControlInfo ? "收起" : "详情"}</Text>
+              <Text style={styles.controlInfoText}>
+                {showControlInfo ? t("control.collapse") : t("control.details")}
+              </Text>
               <Icon
                 name={showControlInfo ? "ChevronUp" : "ChevronDown"}
                 size={13}
@@ -1632,38 +1685,52 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               {mode === "manual" ? (
                 <>
                   <Text style={styles.faint}>
-                    手动模式：全局账号由你手动切换
-                    {guardEnabled ? "，并锁定在当前账号" : "，不自动锁定"}
-                    {guardEnabled && pinnedAccount ? ` · 固定 ${pinnedAccount}` : ""}
+                    {t("info.manual")}
+                    {guardEnabled ? t("info.manualGuardOn") : t("info.manualGuardOff")}
+                    {guardEnabled && pinnedAccount
+                      ? t("info.fixedPinned", { account: pinnedAccount })
+                      : ""}
                   </Text>
                   {guardEnabled && lastGuardRestore ? (
                     <Text style={[styles.faint, { color: theme.colors.statusWarning }]}>
-                      最近恢复 {lastGuardRestore.overwrittenBy ?? "?"} →{" "}
-                      {lastGuardRestore.restoredTo} · {fmtAgo(lastGuardRestore.at)}
+                      {t("info.recentRestore", {
+                        from: lastGuardRestore.overwrittenBy ?? "?",
+                        to: lastGuardRestore.restoredTo,
+                        ago: fmtAgo(lastGuardRestore.at, t),
+                      })}
                     </Text>
                   ) : null}
                 </>
               ) : mode === "auto" ? (
                 <>
                   <Text style={styles.faint}>
-                    自动切号：每分钟检查额度与本地报错，额度低自动切换全局账号并锁定目标
-                    {excludedCount > 0 ? ` · 已排除 ${excludedCount} 个候选` : ""}
+                    {t("info.autoDesc")}
+                    {excludedCount > 0
+                      ? t("info.autoExcluded", { count: excludedCount })
+                      : ""}
                   </Text>
                   <Text style={styles.faint}>
                     {autoQuery.data?.lastSwitch
-                      ? `最近切换 ${autoQuery.data.lastSwitch.from ?? "?"} → ${autoQuery.data.lastSwitch.to} · ${fmtAgo(autoQuery.data.lastSwitch.at)}`
-                      : autoQuery.data?.lastEvent ?? "自动切号尚未触发"}
+                      ? t("info.lastSwitch", {
+                          from: autoQuery.data.lastSwitch.from ?? "?",
+                          to: autoQuery.data.lastSwitch.to,
+                          ago: fmtAgo(autoQuery.data.lastSwitch.at, t),
+                        })
+                      : autoQuery.data?.lastEvent ?? t("info.autoNotTriggered")}
                   </Text>
                   {lastGuardRestore ? (
                     <Text style={[styles.faint, { color: theme.colors.statusWarning }]}>
-                      最近恢复 {lastGuardRestore.overwrittenBy ?? "?"} →{" "}
-                      {lastGuardRestore.restoredTo} · {fmtAgo(lastGuardRestore.at)}
+                      {t("info.recentRestore", {
+                        from: lastGuardRestore.overwrittenBy ?? "?",
+                        to: lastGuardRestore.restoredTo,
+                        ago: fmtAgo(lastGuardRestore.at, t),
+                      })}
                     </Text>
                   ) : null}
                 </>
               ) : (
                 <Text style={styles.faint}>
-                  负载均衡：创建 Antigravity Agent/子 Agent 时，按模型额度和当前会话负载在选中账号间自动分配；Antigravity 原生子 Agent 继承父账号。会话固定绑定仍可随时手动覆盖。
+                  {t("info.loadBalance")}
                 </Text>
               )}
             </View>
@@ -1674,15 +1741,19 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Icon name="TriangleAlert" size={14} color={theme.colors.statusWarning} />
                 <Text style={styles.warnTitle}>
-                  检测到 {conflictingExternals.length} 个使用其他账号的外部 agy 进程
+                  {t("warning.externalTitle", { count: conflictingExternals.length })}
                 </Text>
               </View>
               <Text style={styles.faint}>
-                这些非 Paseo 启动的 agy 进程每约 55 分钟刷新 token 时会覆写 Keyring，建议退出对应终端或保持“账号锁定守护”开启：
+                {t("warning.externalDesc")}
               </Text>
               {conflictingExternals.map((proc) => (
                 <Text key={proc.pid} style={styles.faint} numberOfLines={1}>
-                  • PID {proc.pid} · {proc.email ?? "未知账号"} · {baseName(proc.cwd)}
+                  {t("warning.externalLine", {
+                    pid: proc.pid,
+                    email: proc.email ?? t("common.unknownAccount"),
+                    cwd: baseName(proc.cwd),
+                  })}
                 </Text>
               ))}
             </View>
@@ -1692,11 +1763,11 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             <View style={styles.accountsColumn}>
               <View style={styles.columnHeader}>
                 <View style={{ gap: 2 }}>
-                  <Text style={styles.sectionTitle}>账号</Text>
+                  <Text style={styles.sectionTitle}>{t("account.title")}</Text>
                 </View>
               </View>
               {ordered.length === 0 ? (
-                <Text style={styles.empty}>没有账号</Text>
+                <Text style={styles.empty}>{t("account.empty")}</Text>
               ) : (
                 <View style={styles.accountStack}>
                   {ordered.map((account) => {
@@ -1717,7 +1788,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                     }}
                     accessibilityRole="button"
                     accessibilityState={{ selected: accountSelected }}
-                    accessibilityLabel={`筛选账号 ${account.email} 的会话`}
+                    accessibilityLabel={t("account.filterA11y", { email: account.email })}
                     onPress={(event) => {
                       event.stopPropagation?.();
                       toggleSessionFilter(accountFilter);
@@ -1739,7 +1810,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       <AccountDragHandle
                         disabled={settings.status !== "ready" || settings.saving}
                         theme={theme}
-                        label={`拖拽排序 ${account.email}`}
+                        label={t("account.dragA11y", { email: account.email })}
                         onDragStart={() => startAccountDrag(account.email)}
                         onDragMove={moveAccountDrag}
                         onDragEnd={finishAccountDrag}
@@ -1758,12 +1829,14 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                           </Text>
                           {isCurrent ? (
                             <View style={styles.usingBadge}>
-                              <Text style={styles.usingText}>agy 在用</Text>
+                              <Text style={styles.usingText}>{t("account.inUse")}</Text>
                             </View>
                           ) : null}
                           {boundCount > 0 ? (
                             <View style={styles.boundBadge}>
-                              <Text style={styles.boundBadgeText}>绑定 {boundCount}</Text>
+                              <Text style={styles.boundBadgeText}>
+                                {t("account.boundCount", { count: boundCount })}
+                              </Text>
                             </View>
                           ) : null}
                         </View>
@@ -1791,7 +1864,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         ) : null}
                         <IconButton
                           icon="RotateCw"
-                          label={`刷新 ${account.email} 的额度`}
+                          label={t("account.refreshA11y", { email: account.email })}
                           disabled={busy}
                           color={theme.colors.foregroundMuted}
                           background={theme.colors.surface2}
@@ -1801,7 +1874,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         {!isCurrent && mode !== "loadbalance" ? (
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={`切换到 ${account.email}`}
+                            accessibilityLabel={t("account.switchA11y", {
+                              email: account.email,
+                            })}
                             disabled={busy}
                             onPress={() => switchMutation.mutate(account.email)}
                             style={({ pressed }) => [
@@ -1809,7 +1884,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                               { opacity: busy ? 0.45 : pressed ? 0.6 : 1 },
                             ]}
                           >
-                            <Text style={styles.switchBtnText}>切换</Text>
+                            <Text style={styles.switchBtnText}>{t("account.switch")}</Text>
                           </Pressable>
                         ) : null}
                       </View>
@@ -1821,7 +1896,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       weeklyReserve={account.weeklyReserve ?? 0}
                       priority={account.priority ?? 1}
                       planTier={account.planTier ?? null}
-                      metaText={`${fmtAdded(account.addedAt)}${account.fresh ? "" : " · 缓存"} · ${fmtAgo(account.at)}`}
+                      metaText={`${fmtAdded(account.addedAt, t)}${account.fresh ? "" : t("account.cachedSuffix")} · ${fmtAgo(account.at, t)}`}
                       compact={layout.compact}
                       theme={theme}
                       disabled={accountTuningMutation.isPending}
@@ -1830,7 +1905,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
 
                     <View style={styles.quotaGrid}>
                       <QuotaTile
-                        label="Gemini 5h"
+                        label={t("quota.gemini5h")}
                         value={account.five}
                         reset={account.fiveReset}
                         disabled={account.fiveDisabled}
@@ -1838,7 +1913,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         compact={layout.compact}
                       />
                       <QuotaTile
-                        label="Gemini 周"
+                        label={t("quota.geminiWeekly")}
                         value={account.weekly}
                         reset={account.weeklyReset}
                         disabled={account.weeklyDisabled}
@@ -1848,7 +1923,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       {showClaudeUsage ? (
                         <>
                           <QuotaTile
-                            label="Claude/GPT 5h"
+                            label={t("quota.claude5h")}
                             value={account.thirdFive}
                             reset={account.thirdFiveReset}
                             disabled={account.thirdFiveDisabled}
@@ -1856,7 +1931,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             compact={layout.compact}
                           />
                           <QuotaTile
-                            label="Claude/GPT 周"
+                            label={t("quota.claudeWeekly")}
                             value={account.thirdWeekly}
                             reset={account.thirdWeeklyReset}
                             disabled={account.thirdWeeklyDisabled}
@@ -1873,7 +1948,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               )}
               {accountsQuery.error ? (
                 <Text style={styles.error}>
-                  读取账号失败：{String(accountsQuery.error)}
+                  {t("account.loadFailed", { error: String(accountsQuery.error) })}
                 </Text>
               ) : null}
             </View>
@@ -1881,32 +1956,36 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             <View style={styles.sessionsColumn}>
               <View style={styles.columnHeader}>
                 <View style={{ gap: 2 }}>
-                  <Text style={styles.sectionTitle}>会话</Text>
+                  <Text style={styles.sectionTitle}>{t("session.title")}</Text>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   {sessionFilterActive ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="清除会话筛选"
+                      accessibilityLabel={t("session.clearFilterA11y")}
                       onPress={() => setSessionFilter("all")}
                       style={[styles.pill, styles.pillActive]}
                     >
-                      <Text style={[styles.pillText, styles.pillTextActive]}>清除筛选</Text>
+                      <Text style={[styles.pillText, styles.pillTextActive]}>
+                        {t("session.clearFilter")}
+                      </Text>
                     </Pressable>
                   ) : null}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={showClosed ? "隐藏已关闭会话" : "显示已关闭会话"}
+                    accessibilityLabel={
+                      showClosed ? t("session.hideClosedA11y") : t("session.showClosedA11y")
+                    }
                     onPress={() => setShowClosed((value) => !value)}
                     style={[styles.pill, showClosed ? styles.pillActive : null]}
                   >
                     <Text style={[styles.pillText, showClosed ? styles.pillTextActive : null]}>
-                      已关闭
+                      {t("session.closed")}
                     </Text>
                   </Pressable>
                   <IconButton
                     icon="RefreshCw"
-                    label="刷新会话列表"
+                    label={t("session.refreshList")}
                     disabled={sessionsQuery.isFetching}
                     color={theme.colors.foreground}
                     background={theme.colors.surface2}
@@ -1918,7 +1997,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
 
               <View style={styles.statsRow}>
                 <StatTile
-                  label="全部会话"
+                  label={t("session.statAll")}
                   value={sessions.length}
                   color={theme.colors.foreground}
                   theme={theme}
@@ -1926,7 +2005,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                   onPress={() => setSessionFilter("all")}
                 />
                 <StatTile
-                  label="运行中"
+                  label={t("session.statRunning")}
                   value={runningCount}
                   color={theme.colors.statusSuccess}
                   theme={theme}
@@ -1934,7 +2013,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                   onPress={() => toggleSessionFilter("status:running")}
                 />
                 <StatTile
-                  label="空闲"
+                  label={t("session.statIdle")}
                   value={idleCount}
                   color={theme.colors.statusWarning}
                   theme={theme}
@@ -1942,7 +2021,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                   onPress={() => toggleSessionFilter("status:idle")}
                 />
                 <StatTile
-                  label="固定账号"
+                  label={t("session.statBound")}
                   value={boundSessionCount}
                   color={theme.colors.accent}
                   theme={theme}
@@ -1950,7 +2029,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                   onPress={() => toggleSessionFilter("bound")}
                 />
                 <StatTile
-                  label="额度报错"
+                  label={t("session.statQuotaError")}
                   value={quotaErrorCount}
                   color={theme.colors.statusDanger}
                   theme={theme}
@@ -1969,7 +2048,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         key={email}
                         accessibilityRole="button"
                         accessibilityState={{ selected: active }}
-                        accessibilityLabel={`筛选账号 ${email}`}
+                        accessibilityLabel={t("session.accountFilterA11y", { email })}
                         onPress={() => toggleSessionFilter(key)}
                         style={[styles.statChip, active ? styles.statChipActive : null]}
                       >
@@ -1980,7 +2059,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                           ]}
                           numberOfLines={1}
                         >
-                          {email === "未识别" ? email : email.split("@")[0]} · {count}
+                          {email === t("common.unrecognized") ? email : email.split("@")[0]} ·{" "}
+                          {count}
                         </Text>
                       </Pressable>
                     );
@@ -1989,9 +2069,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               ) : null}
 
           {sessions.length === 0 ? (
-            <Text style={styles.empty}>没有会话</Text>
+            <Text style={styles.empty}>{t("session.noSessions")}</Text>
           ) : filteredSessions.length === 0 ? (
-            <Text style={styles.empty}>没有符合筛选条件的会话</Text>
+            <Text style={styles.empty}>{t("session.noFilterMatch")}</Text>
           ) : (
             <View style={styles.sessionGrid}>
               {filteredSessions.map((session) => {
@@ -2003,7 +2083,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               const unboundStale = isUnboundStale(session);
               const statusFilter = `status:${session.status}`;
               const statusActive = sessionFilter === statusFilter;
-              const modelLabel = session.model ?? "模型未知";
+              const modelLabel = session.model ?? t("session.modelUnknown");
               const modelFilter = `model:${modelLabel}`;
               const modelFilterActive = sessionFilter === modelFilter;
               const boundFilter = loadBalanceAssigned ? "bound:loadbalance" : "bound:manual";
@@ -2013,11 +2093,26 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               const staleFilterActive = sessionFilter === "stale";
               const accountLine = bound
                 ? session.account === bound
-                  ? `固定账号 ${bound}`
+                  ? t("session.fixedAccount", { account: bound })
                   : session.account
-                    ? `固定 ${bound} · 当前 ${session.account}`
-                    : `固定 ${bound} · ${session.status === "running" ? "未知" : "未加载"}`
-                : `账号 ${session.account ?? (session.status === "running" ? "未知" : "未加载")}`;
+                    ? t("session.fixedCurrent", {
+                        bound,
+                        account: session.account,
+                      })
+                    : t("session.fixedStatus", {
+                        bound,
+                        status:
+                          session.status === "running"
+                            ? t("session.unknown")
+                            : t("session.unloaded"),
+                      })
+                : t("session.accountLine", {
+                    account:
+                      session.account ??
+                      (session.status === "running"
+                        ? t("session.unknown")
+                        : t("session.unloaded")),
+                  });
               return (
                 <View
                   key={session.id}
@@ -2030,7 +2125,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                     <Pressable
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: picked }}
-                      accessibilityLabel={`选择会话 ${session.short}`}
+                      accessibilityLabel={t("session.selectA11y", { short: session.short })}
                       onPress={(event) => {
                         event.stopPropagation?.();
                         toggleSelected(session.id);
@@ -2058,7 +2153,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                           <Pressable
                             accessibilityRole="button"
                             accessibilityState={{ selected: statusActive }}
-                            accessibilityLabel={`筛选状态 ${session.status}`}
+                            accessibilityLabel={t("session.filterStatusA11y", {
+                              status: session.status,
+                            })}
                             onPress={(event) => {
                               event.stopPropagation();
                               toggleSessionFilter(statusFilter);
@@ -2085,7 +2182,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                           <Pressable
                             accessibilityRole="button"
                             accessibilityState={{ selected: modelFilterActive }}
-                            accessibilityLabel={`筛选模型 ${modelLabel}`}
+                            accessibilityLabel={t("session.filterModelA11y", {
+                              model: modelLabel,
+                            })}
                             onPress={(event) => {
                               event.stopPropagation();
                               toggleSessionFilter(modelFilter);
@@ -2106,7 +2205,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             </Text>
                           </Pressable>
                           <Text style={styles.faint} numberOfLines={1}>
-                            {baseName(session.cwd)} · {fmtAgo(session.last)}
+                            {baseName(session.cwd)} · {fmtAgo(session.last, t)}
                           </Text>
                           {bound ? (
                             <Pressable
@@ -2114,8 +2213,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                               accessibilityState={{ selected: boundFilterActive }}
                               accessibilityLabel={
                                 loadBalanceAssigned
-                                  ? "筛选均衡分配会话"
-                                  : "筛选手动固定会话"
+                                  ? t("session.filterBalanceA11y")
+                                  : t("session.filterPinnedA11y")
                               }
                               onPress={(event) => {
                                 event.stopPropagation();
@@ -2132,7 +2231,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                                   boundFilterActive ? styles.badgeActiveText : null,
                                 ]}
                               >
-                                {loadBalanceAssigned ? "均衡分配" : "已固定"}
+                                {loadBalanceAssigned
+                                  ? t("session.badgeLoadBalance")
+                                  : t("session.badgePinned")}
                               </Text>
                             </Pressable>
                           ) : null}
@@ -2140,7 +2241,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             <Pressable
                               accessibilityRole="button"
                               accessibilityState={{ selected: pendingFilterActive }}
-                              accessibilityLabel="筛选待切换会话"
+                              accessibilityLabel={t("session.filterPendingA11y")}
                               onPress={(event) => {
                                 event.stopPropagation();
                                 toggleSessionFilter("pending");
@@ -2156,7 +2257,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                                   pendingFilterActive ? styles.badgeActiveText : null,
                                 ]}
                               >
-                                待切换
+                                {t("session.badgePending")}
                               </Text>
                             </Pressable>
                           ) : null}
@@ -2164,7 +2265,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             <Pressable
                               accessibilityRole="button"
                               accessibilityState={{ selected: staleFilterActive }}
-                              accessibilityLabel="筛选旧账号会话"
+                              accessibilityLabel={t("session.filterStaleA11y")}
                               onPress={(event) => {
                                 event.stopPropagation();
                                 toggleSessionFilter("stale");
@@ -2180,7 +2281,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                                   staleFilterActive ? styles.badgeActiveText : null,
                                 ]}
                               >
-                                旧账号
+                                {t("session.badgeStale")}
                               </Text>
                             </Pressable>
                           ) : null}
@@ -2206,7 +2307,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`为会话 ${session.short} 设置固定账号`}
+                      accessibilityLabel={t("session.setPinA11y", {
+                        short: session.short,
+                      })}
                       disabled={bindMutation.isPending}
                       onPress={(event) => {
                         event.stopPropagation?.();
@@ -2233,7 +2336,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                           bound || pickerOpen ? styles.bindBtnTextActive : null,
                         ]}
                       >
-                        {bound ? "改绑" : "固定"}
+                        {bound ? t("session.rebind") : t("session.pin")}
                       </Text>
                     </Pressable>
                   </View>
@@ -2249,23 +2352,23 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         }}
                       >
                         <Text style={[styles.faint, { flex: 1 }]}>
-                          固定后该会话将独立使用指定账号，不受全局切号和自动切号影响
+                          {t("session.bindHint")}
                         </Text>
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel="关闭账号选择"
+                          accessibilityLabel={t("session.closePickerA11y")}
                           onPress={(event) => {
                             event.stopPropagation?.();
                             setBindingSessionId(null);
                           }}
                         >
-                          <Text style={styles.faint}>收起</Text>
+                          <Text style={styles.faint}>{t("session.collapse")}</Text>
                         </Pressable>
                       </View>
 
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="跟随全局账号"
+                        accessibilityLabel={t("session.followGlobalA11y")}
                         disabled={bindMutation.isPending}
                         onPress={(event) => {
                           event.stopPropagation?.();
@@ -2282,9 +2385,13 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                         ]}
                       >
                         <View style={{ flex: 1, gap: 1 }}>
-                          <Text style={styles.bindOptionTitle}>跟随全局账号（取消固定）</Text>
+                          <Text style={styles.bindOptionTitle}>
+                            {t("session.followGlobal")}
+                          </Text>
                           <Text style={styles.faint} numberOfLines={1}>
-                            当前全局：{targetAccount ?? "未知"}
+                            {t("session.currentGlobal", {
+                              account: targetAccount ?? t("session.unknown"),
+                            })}
                           </Text>
                         </View>
                         {!bound ? (
@@ -2294,15 +2401,19 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
 
                       {ordered.map((account) => {
                         const active = bound === account.email;
-                        const fiveLabel = account.fiveDisabled ? "不可用" : fmtPct(account.five);
+                        const fiveLabel = account.fiveDisabled
+                          ? t("common.unavailable")
+                          : fmtPct(account.five);
                         const weeklyLabel = account.weeklyDisabled
-                          ? "不可用"
+                          ? t("common.unavailable")
                           : fmtPct(account.weekly);
                         return (
                           <Pressable
                             key={account.email}
                             accessibilityRole="button"
-                            accessibilityLabel={`固定会话到 ${account.email}`}
+                            accessibilityLabel={t("session.pinToA11y", {
+                              email: account.email,
+                            })}
                             disabled={bindMutation.isPending}
                             onPress={(event) => {
                               event.stopPropagation?.();
@@ -2323,8 +2434,13 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                                 {account.email}
                               </Text>
                               <Text style={styles.faint} numberOfLines={1}>
-                                Gemini 5h {fiveLabel} · 周 {weeklyLabel}
-                                {account.email === current ? " · 当前全局" : ""}
+                                {t("session.pinOptionQuota", {
+                                  five: fiveLabel,
+                                  weekly: weeklyLabel,
+                                })}
+                                {account.email === current
+                                  ? t("session.currentGlobalSuffix")
+                                  : ""}
                               </Text>
                             </View>
                             {active ? (
@@ -2343,7 +2459,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
 
               {sessionsQuery.error ? (
                 <Text style={styles.error}>
-                  读取会话失败：{String(sessionsQuery.error)}
+                  {t("session.loadFailed", { error: String(sessionsQuery.error) })}
                 </Text>
               ) : null}
             </View>
@@ -2355,7 +2471,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         <View style={styles.bottomBar}>
           <View style={styles.bottomInner}>
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.bottomCount}>{selected.size} 个已选</Text>
+              <Text style={styles.bottomCount}>
+                {t("session.selectedCount", { count: selected.size })}
+              </Text>
               <View
                 style={{
                   flexDirection: "row",
@@ -2367,20 +2485,20 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: resume }}
-                  accessibilityLabel="重载后发送内容"
+                  accessibilityLabel={t("session.sendAfterReloadA11y")}
                   onPress={() => setResume((value) => !value)}
                 >
                   <Text style={styles.resumeToggle}>
-                    {resume ? "☑" : "☐"} 重载后发送
+                    {resume ? "☑" : "☐"} {t("session.sendAfterReload")}
                   </Text>
                 </Pressable>
                 {resume ? (
                   <TextInput
-                    accessibilityLabel="重载后发送的自定义内容"
+                    accessibilityLabel={t("session.customReloadA11y")}
                     value={promptDraft}
                     onChangeText={setPromptDraft}
                     onBlur={() => persistReloadPrompt(promptDraft)}
-                    placeholder="继续"
+                    placeholder={t("session.reloadPlaceholder")}
                     placeholderTextColor={theme.colors.foregroundMuted}
                     style={styles.resumeInput}
                   />
@@ -2389,14 +2507,14 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="重载选中的会话"
+              accessibilityLabel={t("session.reloadSelectedA11y")}
               disabled={busy || selected.size === 0}
               onPress={() => {
                 persistReloadPrompt(promptDraft);
                 reloadMutation.mutate({
                   ids: Array.from(selected),
                   resume,
-                  prompt: promptDraft.trim() || "继续",
+                  prompt: promptDraft.trim() || t("common.continue"),
                 });
               }}
               style={({ pressed }) => [
@@ -2406,7 +2524,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               ]}
             >
               <Text style={styles.primaryText}>
-                {reloadMutation.isPending ? "重载中…" : "重载"}
+              {reloadMutation.isPending ? t("session.reloading") : t("session.reload")}
               </Text>
             </Pressable>
           </View>

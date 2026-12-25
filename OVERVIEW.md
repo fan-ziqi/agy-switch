@@ -1,6 +1,6 @@
 # Antigravity账号管理工具
 
-Manage local Antigravity (agy) account quotas, sign-in switching, and session routing from Paseo.
+Manage local Antigravity (agy) account quotas, sign-in switching, and session routing from Paseo. The UI is available in English and Simplified Chinese.
 
 ## Features
 

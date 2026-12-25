@@ -1,6 +1,6 @@
 # Antigravity账号管理工具
 
-Paseo 插件：管理本机 Antigravity（agy）多账号额度，支持手动切号、自动切号和负载均衡。
+Paseo 插件：管理本机 Antigravity（agy）多账号额度，支持手动切号、自动切号和负载均衡。界面跟随 Paseo 语言自动切换中文 / English。
 
 ## 功能
 

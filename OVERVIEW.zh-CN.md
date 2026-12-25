@@ -1,6 +1,6 @@
 # Antigravity账号管理工具
 
-在 Paseo 中管理本机 Antigravity（agy）账号额度、登录切换与会话分配。
+在 Paseo 中管理本机 Antigravity（agy）账号额度、登录切换与会话分配。界面支持简体中文与 English。
 
 ## 功能
 

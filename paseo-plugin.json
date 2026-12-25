@@ -1,6 +1,6 @@
 {
   "id": "agy-switch-plugin",
-  "name": "Antigravity账号管理工具",
+  "name": "Antigravity Account Manager",
   "media": [],
   "requirements": {
     "paseo": ">=0.21.0"
