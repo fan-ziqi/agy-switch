@@ -855,12 +855,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         color: theme.colors.foreground,
         fontWeight: "600" as const,
       },
-      eyebrow: {
-        color: theme.colors.foregroundMuted,
-        fontSize: 10,
-        letterSpacing: 1.6,
-        fontWeight: "600" as const,
-      },
       title: {
         color: theme.colors.foreground,
         fontSize: layout.compact ? 24 : 30,
@@ -1402,8 +1396,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         <View style={styles.inner}>
           <View style={styles.header}>
             <View style={{ flex: 1, gap: 5 }}>
-              <Text style={styles.eyebrow}>ANTIGRAVITY</Text>
-              <Text style={styles.title}>账号与额度</Text>
+              <Text style={styles.title}>Antigravity账号管理工具</Text>
               <Text style={styles.faint}>
                 上次探测 {lastProbe ? `${fmtClock(lastProbe)} · ${fmtAgo(lastProbe)}` : "尚未探测"}
                 {" · "}

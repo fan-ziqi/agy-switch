@@ -42,7 +42,7 @@ paseo plugin ls agy-switch-plugin
 
 状态应为 `running`。若 daemon 关闭了插件，在 `~/.paseo/config.json` 设置 `"pluginsEnabled": true` 并执行 `paseo reload`。
 
-打开 Paseo 侧栏 **Antigravity 账号**，或按 `Ctrl+K` 搜索 **Antigravity 账号切换**。
+打开 Paseo 侧栏 **Antigravity账号管理工具**，或按 `Ctrl+K` 搜索 **Antigravity账号管理工具**。
 
 ## 环境变量
 

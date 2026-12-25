@@ -1,4 +1,4 @@
-# Antigravity account switch
+# Antigravity账号管理工具
 
 Manage the Antigravity (agy) accounts on this machine from Paseo: see each account's Gemini and Claude/GPT quotas, switch the signed-in account, and move sessions that stopped on a quota error to the new account.
 

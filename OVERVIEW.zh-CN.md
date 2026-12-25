@@ -1,4 +1,4 @@
-# Antigravity 账号切换
+# Antigravity账号管理工具
 
 在 Paseo 里管理本机 Antigravity (agy) 的多个账号：查看每个账号的 5 小时/周额度、手动切换登录账号，并重载正在运行的 antigravity 会话让它们改用新账号。
 

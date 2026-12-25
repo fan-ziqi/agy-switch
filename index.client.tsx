@@ -17,17 +17,17 @@ export default function contribute(client: PluginClientContext) {
   setAccountScreenOpener(client.openScreen);
   const stopScreen = client.addScreen({
     id: "main",
-    title: "Antigravity 账号",
+    title: "Antigravity账号管理工具",
     Component: AgySwitchScreen,
   });
   const stopSidebar = client.addSidebarHeaderItem({
     id: "main",
-    title: "Antigravity 账号",
+    title: "Antigravity账号管理工具",
     Component: AgySwitchItem,
   });
   const stopOpenCommand = client.addCommandCenterItem({
     id: "open-agy-switch",
-    title: "Antigravity 账号切换",
+    title: "Antigravity账号管理工具",
     icon: "RefreshCw",
     context: "global",
     onSelect({ openScreen }) {
