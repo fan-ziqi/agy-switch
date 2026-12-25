@@ -19,7 +19,7 @@ import {
 } from "../shared/agy";
 import { agySettings } from "../shared/settings";
 
-const REFRESH_PRESETS = [15, 30, 60, 120, 240];
+const REFRESH_PRESETS = [5, 15, 30, 60, 120, 300, 720, 1440];
 
 function fmtPct(value: number | null): string {
   return value === null || value === undefined ? "?" : `${Math.round(value)}%`;
