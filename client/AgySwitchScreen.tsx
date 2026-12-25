@@ -830,11 +830,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         justifyContent: "space-between" as const,
         gap: 20,
       },
-      headerActions: {
-        flexDirection: layout.compact ? ("column" as const) : ("row" as const),
-        alignItems: layout.compact ? ("flex-start" as const) : ("center" as const),
-        gap: 10,
-      },
       refreshControl: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 },
       segment: {
         flexDirection: "row" as const,
@@ -1415,44 +1410,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 自动刷新每 {refreshMinutes} 分钟
               </Text>
             </View>
-            <View style={styles.headerActions}>
-              <View style={styles.refreshControl}>
-                <Text style={styles.faint}>自动刷新</Text>
-                <View style={styles.segment}>
-                  {REFRESH_PRESETS.map((minutes) => {
-                    const active = refreshMinutes === minutes;
-                    return (
-                      <Pressable
-                        key={minutes}
-                        accessibilityRole="button"
-                        accessibilityLabel={`每 ${minutes} 分钟自动刷新`}
-                        disabled={settings.status !== "ready" || settings.saving}
-                        onPress={() => saveInterval(minutes)}
-                        style={[styles.segmentItem, active ? styles.segmentItemActive : null]}
-                      >
-                        <Text
-                          style={[
-                            styles.segmentText,
-                            active ? styles.segmentTextActive : null,
-                          ]}
-                        >
-                          {minutes < 60 ? `${minutes}m` : `${minutes / 60}h`}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-              <IconButton
-                icon="RotateCw"
-                label="刷新所有账号额度"
-                disabled={busy}
-                color={theme.colors.foreground}
-                background={theme.colors.surface2}
-                onPress={() => refreshMutation.mutate(null)}
-                size={36}
-              />
-            </View>
           </View>
 
           <View style={styles.controlBar}>
@@ -1547,6 +1504,45 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 height={17}
               />
             </View>
+
+            <View style={styles.controlDivider} />
+
+            <View style={styles.refreshControl}>
+              <Text style={styles.faint}>自动刷新</Text>
+              <View style={styles.segment}>
+                {REFRESH_PRESETS.map((minutes) => {
+                  const active = refreshMinutes === minutes;
+                  return (
+                    <Pressable
+                      key={minutes}
+                      accessibilityRole="button"
+                      accessibilityLabel={`每 ${minutes} 分钟自动刷新`}
+                      disabled={settings.status !== "ready" || settings.saving}
+                      onPress={() => saveInterval(minutes)}
+                      style={[styles.segmentItem, active ? styles.segmentItemActive : null]}
+                    >
+                      <Text
+                        style={[
+                          styles.segmentText,
+                          active ? styles.segmentTextActive : null,
+                        ]}
+                      >
+                        {minutes < 60 ? `${minutes}m` : `${minutes / 60}h`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+            <IconButton
+              icon="RotateCw"
+              label="刷新所有账号额度"
+              disabled={busy}
+              color={theme.colors.foreground}
+              background={theme.colors.surface2}
+              onPress={() => refreshMutation.mutate(null)}
+              size={28}
+            />
 
             <View style={{ flex: 1 }} />
 

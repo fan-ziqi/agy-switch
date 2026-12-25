@@ -22,7 +22,7 @@ The bottom reload bar appears only after selecting sessions. The follow-up messa
 
 Session status pills, bound/pending/stale badges, account distribution chips, and the summary tiles are clickable filters. Click again or use "Clear filter" to return to the full list.
 
-The quota refresh interval is set directly from the segmented control in the panel header. It defaults to 60 minutes.
+The quota refresh interval and refresh-all button live in the top quick-settings control bar. The interval defaults to 60 minutes.
 
 ## How quota checks work
 
