@@ -1845,12 +1845,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
               <View style={styles.columnHeader}>
                 <View style={{ gap: 2 }}>
                   <Text style={styles.sectionTitle}>会话</Text>
-                  <Text style={styles.faint} numberOfLines={1}>
-                    {sessionFilterActive
-                      ? `${filteredSessions.length}/${sessions.length} 个会话`
-                      : `${sessions.length} 个会话`}
-                    {" · "}运行 {runningCount} · 空闲 {idleCount}
-                  </Text>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   {sessionFilterActive ? (
