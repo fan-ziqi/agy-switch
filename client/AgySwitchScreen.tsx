@@ -67,6 +67,30 @@ function fmtAdded(ms: number | null, t: Translate): string {
   return t("account.addedOn", { month: d.getMonth() + 1, day: d.getDate() });
 }
 
+function thinkingLevelLabel(level: string, t: Translate): string {
+  switch (level.trim().toLowerCase().replace(/[\s_-]+/g, "")) {
+    case "minimal":
+      return t("session.thinkingMinimal");
+    case "low":
+      return t("session.thinkingLow");
+    case "medium":
+      return t("session.thinkingMedium");
+    case "high":
+      return t("session.thinkingHigh");
+    case "xhigh":
+    case "extrahigh":
+      return t("session.thinkingXHigh");
+    case "max":
+    case "maximum":
+      return t("session.thinkingMax");
+    case "none":
+    case "off":
+      return t("session.thinkingNone");
+    default:
+      return level.trim();
+  }
+}
+
 function baseName(p: string): string {
   const parts = p.split("/").filter(Boolean);
   return parts.length ? parts[parts.length - 1] : "-";
@@ -1102,6 +1126,19 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       },
       modelBadgeText: {
         color: theme.colors.foregroundMuted,
+        fontSize: 9,
+        fontWeight: "600" as const,
+      },
+      thinkingBadge: {
+        maxWidth: 180,
+        borderColor: theme.colors.accent,
+        borderWidth: 1,
+        borderRadius: 999,
+        paddingHorizontal: 6,
+        paddingVertical: 1,
+      },
+      thinkingBadgeText: {
+        color: theme.colors.accent,
         fontSize: 9,
         fontWeight: "600" as const,
       },
@@ -2264,6 +2301,15 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                               {modelLabel}
                             </Text>
                           </Pressable>
+                          {session.thinking ? (
+                            <View style={styles.thinkingBadge}>
+                              <Text style={styles.thinkingBadgeText} numberOfLines={1}>
+                                {t("session.thinkingBadge", {
+                                  level: thinkingLevelLabel(session.thinking, t),
+                                })}
+                              </Text>
+                            </View>
+                          ) : null}
                           <Text style={styles.faint} numberOfLines={1}>
                             {baseName(session.cwd)} · {fmtAgo(session.last, t)}
                           </Text>

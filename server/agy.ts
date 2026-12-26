@@ -391,6 +391,7 @@ type SessionRow = {
   status: string;
   title: string;
   model: string | null;
+  thinking: string | null;
   cwd: string;
   last: number | null;
   account: string | null;
@@ -749,6 +750,13 @@ export function quotaErrorSignals(): Array<{ pid: string; signature: string; ema
 
 type InternalSessionRow = SessionRow & { isolated: boolean };
 
+function firstString(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+}
+
 async function readSessionsInternal(includeClosed: boolean): Promise<InternalSessionRow[]> {
   const binary = await paseo();
   const { stdout } = await execCommand(binary, ["ls", "--json"], { timeout: 30_000 });
@@ -775,6 +783,8 @@ async function readSessionsInternal(includeClosed: boolean): Promise<InternalSes
     if (!id) continue;
     const info = meta.get(id) || {};
     const persistence = (info.persistence as Record<string, unknown> | undefined) || {};
+    const runtime = (info.runtimeInfo as Record<string, unknown> | undefined) || {};
+    const persistenceMeta = (persistence.metadata as Record<string, unknown> | undefined) || {};
     const sessionId = String(persistence.sessionId || "");
     const uuid = sessionId.match(UUID_RE)?.[0] || null;
     const signal = uuid ? signalsByUuid.get(uuid) : undefined;
@@ -785,6 +795,12 @@ async function readSessionsInternal(includeClosed: boolean): Promise<InternalSes
       status,
       title: String(agent.name || info.title || ""),
       model: typeof agentConfig.model === "string" ? agentConfig.model : null,
+      thinking: firstString(
+        agent.thinking,
+        runtime.thinkingOptionId,
+        agentConfig.thinkingOptionId,
+        persistenceMeta.thinkingOptionId,
+      ),
       cwd: String(agent.cwd || ""),
       last: toMs(info.lastActivityAt ?? info.updatedAt),
       account: signal?.email ?? null,

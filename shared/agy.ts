@@ -36,6 +36,7 @@ const SessionSchema = z.object({
   status: z.string(),
   title: z.string(),
   model: z.string().nullable(),
+  thinking: z.string().nullable(),
   cwd: z.string(),
   last: z.number().nullable(),
   account: z.string().nullable(),
