@@ -1450,14 +1450,15 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     }
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
   })();
-  const sessionBindings = autoQuery.data?.sessionBindings ?? {};
   const boundCountByEmail = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const email of Object.values(sessionBindings)) {
+    for (const session of sessions) {
+      if (!session.boundAccount) continue;
+      const email = session.boundAccount.trim().toLowerCase();
       counts.set(email, (counts.get(email) ?? 0) + 1);
     }
     return counts;
-  }, [sessionBindings]);
+  }, [sessions]);
 
   useEffect(() => {
     if (
@@ -1862,7 +1863,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                   {ordered.map((account) => {
                 const isCurrent = account.email === current;
                 const participating = !excludedEmails.has(account.email.toLowerCase());
-                const boundCount = boundCountByEmail.get(account.email) ?? 0;
+                const boundCount =
+                  boundCountByEmail.get(account.email.trim().toLowerCase()) ?? 0;
                 const isDragging = draggingAccount?.email === account.email;
                 const accountFilter = `account:${account.email}`;
                 const accountSelected = sessionFilter === accountFilter;

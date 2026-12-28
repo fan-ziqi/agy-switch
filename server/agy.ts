@@ -9,6 +9,7 @@ import {
   getAccountTuning,
   getSessionBinding,
   logAuto,
+  pruneSessionBindings,
   readState,
   setAccountTuning as writeAccountTuning,
   setDetectedPlan,
@@ -761,11 +762,20 @@ async function readSessionsInternal(includeClosed: boolean): Promise<InternalSes
   const binary = await paseo();
   const { stdout } = await execCommand(binary, ["ls", "--json"], { timeout: 30_000 });
   let raw: Array<Record<string, unknown>> = [];
+  let sessionsLoaded = false;
   try {
     const parsed = JSON.parse(stdout || "[]");
-    if (Array.isArray(parsed)) raw = parsed as Array<Record<string, unknown>>;
+    if (Array.isArray(parsed)) {
+      raw = parsed as Array<Record<string, unknown>>;
+      sessionsLoaded = true;
+    }
   } catch {
     raw = [];
+  }
+  if (sessionsLoaded) {
+    pruneSessionBindings(
+      new Set(raw.map((agent) => String(agent.id || "")).filter(Boolean)),
+    );
   }
   const meta = localAgentMeta();
   const signalsByUuid = sessionSignals();

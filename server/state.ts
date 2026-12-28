@@ -327,6 +327,36 @@ export function removeSessionBinding(agentId: string): AutoState {
   });
 }
 
+/**
+ * Drops bindings for agents that no longer exist in Paseo's session store.
+ * Without this, deleted/archived sessions keep inflating persisted state and
+ * make auto/load-balance work run forever.
+ */
+export function pruneSessionBindings(knownAgentIds: ReadonlySet<string>): AutoState {
+  const cur = readState();
+  const nextBindings: Record<string, string> = {};
+  const nextSources: Record<string, BindingSource> = {};
+  let changed = false;
+  for (const [id, email] of Object.entries(cur.sessionBindings)) {
+    if (!knownAgentIds.has(id)) {
+      changed = true;
+      continue;
+    }
+    nextBindings[id] = email;
+    const source = cur.sessionBindingSources[id];
+    if (source) nextSources[id] = source;
+  }
+  for (const id of Object.keys(cur.sessionBindingSources)) {
+    if (!nextBindings[id]) changed = true;
+  }
+  if (!changed) return cur;
+  return writeState({
+    sessionBindings: nextBindings,
+    sessionBindingSources: nextSources,
+    updatedAt: Date.now(),
+  });
+}
+
 export function getAccountTuning(state: AutoState, email: string): AccountTuning {
   return (
     state.accountTuning[email.trim().toLowerCase()] ?? {
