@@ -90,6 +90,27 @@ export const accountImportCurrentRpc = defineRpc({
   }),
 });
 
+export const accountHistoryRpc = defineRpc({
+  name: "agy.accounts.history",
+  input: z.object({ email: z.string() }),
+  output: z.object({
+    email: z.string(),
+    samples: z.array(
+      z.object({
+        at: z.number(),
+        five: z.number().nullable(),
+        weekly: z.number().nullable(),
+        fiveReset: z.number().nullable(),
+        weeklyReset: z.number().nullable(),
+        thirdFive: z.number().nullable(),
+        thirdWeekly: z.number().nullable(),
+        thirdFiveReset: z.number().nullable(),
+        thirdWeeklyReset: z.number().nullable(),
+      }),
+    ),
+  }),
+});
+
 export const accountTuningSetRpc = defineRpc({
   name: "agy.accounts.tuning.set",
   input: z.object({

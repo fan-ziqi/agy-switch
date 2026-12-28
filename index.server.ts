@@ -1,6 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   accountImportCurrentRpc,
+  accountHistoryRpc,
   accountTuningSetRpc,
   accountsListRpc,
   accountsRefreshRpc,
@@ -38,6 +39,7 @@ import {
   startAutoSwitch,
 } from "./server/auto";
 import { onAfterAgentArchive, onBeforeAgentOpen } from "./server/hooks";
+import { accountHistory } from "./server/history";
 import {
   LOAD_BALANCE_MODEL_META,
   resolveSessionOpenAccount,
@@ -56,6 +58,7 @@ import { DEFAULT_REFRESH_MINUTES, agySettings } from "./shared/settings";
 export default function contribute(server: PluginServerContext) {
   server.handle(accountsListRpc, listAccounts);
   server.handle(accountImportCurrentRpc, importCurrentAccount);
+  server.handle(accountHistoryRpc, accountHistory);
   server.handle(accountsRefreshRpc, refreshAccounts);
   server.handle(accountsSwitchRpc, switchAccount);
   server.handle(accountTuningSetRpc, setAccountTuningConfig);

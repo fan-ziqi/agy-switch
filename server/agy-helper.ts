@@ -17,6 +17,9 @@ ACCOUNTS = os.path.join(STATE_DIR, "accounts.json")
 CC_SWITCH_DB = os.path.join(CC_SWITCH_DIR, "cc-switch.db")
 CC_SWITCH_SETTINGS = os.path.join(CC_SWITCH_DIR, "settings.json")
 CACHE = os.path.join(STATE_DIR, "quota.json")
+HISTORY = os.path.join(STATE_DIR, "quota-history.json")
+HISTORY_MAX_SAMPLES = 2000
+HISTORY_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 TOKEN = os.path.join(HOME, ".gemini", "antigravity-cli", "antigravity-oauth-token")
 def find_agy():
     override = os.environ.get("AGY_BIN")
@@ -118,6 +121,79 @@ def to_ms(value):
         return int(datetime.fromisoformat(text).timestamp() * 1000)
     except Exception:
         return None
+
+def history_sample(usage, at_ms):
+    return {
+        "at": int(at_ms),
+        "five": usage.get("five"),
+        "weekly": usage.get("weekly"),
+        "fiveReset": clean_reset(usage.get("fiveReset")),
+        "weeklyReset": clean_reset(usage.get("weeklyReset")),
+        "thirdFive": usage.get("thirdFive"),
+        "thirdWeekly": usage.get("thirdWeekly"),
+        "thirdFiveReset": clean_reset(usage.get("thirdFiveReset")),
+        "thirdWeeklyReset": clean_reset(usage.get("thirdWeeklyReset")),
+    }
+
+def record_history(email, usage, at_ms=None):
+    if not email or not isinstance(usage, dict):
+        return
+    values = ("five", "weekly", "thirdFive", "thirdWeekly")
+    if not any(usage.get(key) is not None for key in values):
+        return
+    try:
+        now = int(at_ms) if at_ms is not None else int(time.time() * 1000)
+        data = read_json(HISTORY, {"accounts": {}})
+        if not isinstance(data, dict):
+            data = {}
+        accounts = data.get("accounts")
+        if not isinstance(accounts, dict):
+            accounts = {}
+        samples = accounts.get(email)
+        if not isinstance(samples, list):
+            samples = []
+        sample = history_sample(usage, now)
+        if samples:
+            last = samples[-1] if isinstance(samples[-1], dict) else {}
+            compare = (
+                "five", "weekly", "fiveReset", "weeklyReset",
+                "thirdFive", "thirdWeekly", "thirdFiveReset", "thirdWeeklyReset",
+            )
+            same = all(last.get(key) == sample.get(key) for key in compare)
+            last_at = int(last.get("at") or 0)
+            if same and now - last_at < 5 * 60 * 1000:
+                samples[-1] = sample
+            else:
+                samples.append(sample)
+        else:
+            samples.append(sample)
+        cutoff = now - HISTORY_RETENTION_MS
+        samples = [
+            row for row in samples
+            if isinstance(row, dict) and int(row.get("at") or 0) >= cutoff
+        ][-HISTORY_MAX_SAMPLES:]
+        accounts[email] = samples
+        data["accounts"] = accounts
+        write_json(HISTORY, data)
+    except Exception:
+        pass
+
+def seed_history_from_cache(cache):
+    if os.path.exists(HISTORY):
+        return
+    accounts = {}
+    for email, row in (cache.get("accounts") or {}).items():
+        if not isinstance(row, dict):
+            continue
+        at = to_ms(row.get("at"))
+        if not at:
+            continue
+        values = ("five", "weekly", "thirdFive", "thirdWeekly")
+        if not any(row.get(key) is not None for key in values):
+            continue
+        accounts[email] = [history_sample(row, at)]
+    if accounts:
+        write_json(HISTORY, {"accounts": accounts})
 
 def load_accounts():
     data = read_json(ACCOUNTS, {})
@@ -346,9 +422,11 @@ def cache_row(email, usage, cache):
     }
     cache["lastProbe"] = now
     write_json(CACHE, cache)
+    record_history(email, usage)
 
 def snapshot(refresh_email=None, refresh_all=False):
     cache = read_json(CACHE, {"accounts": {}})
+    seed_history_from_cache(cache)
     current = None
     try:
         cred = read_current_cred()

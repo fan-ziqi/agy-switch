@@ -20,6 +20,7 @@ import {
 } from "../shared/agy";
 import { agySettings } from "../shared/settings";
 import { useT, type Translate } from "./messages";
+import { AccountHistoryChart } from "./AccountHistoryChart";
 import { FIVE_HOUR_MS, WEEK_MS, usagePaceTone, type UsageTone } from "./usage-pace";
 
 const REFRESH_PRESETS = [5, 15, 30, 60, 120, 300, 720, 1440];
@@ -1869,8 +1870,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 const accountFilter = `account:${account.email}`;
                 const accountSelected = sessionFilter === accountFilter;
                 return (
+                  <View key={account.email} style={{ gap: 8 }}>
                   <Pressable
-                    key={account.email}
                     onLayout={(event) => {
                       cardLayoutsRef.current[account.email] = {
                         y: event.nativeEvent.layout.y,
@@ -2041,6 +2042,14 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       ) : null}
                     </View>
                   </Pressable>
+                  {accountSelected ? (
+                    <AccountHistoryChart
+                      email={account.email}
+                      theme={theme}
+                      layout={layout}
+                    />
+                  ) : null}
+                  </View>
                 );
               })}
                 </View>

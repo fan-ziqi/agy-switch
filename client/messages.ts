@@ -119,6 +119,16 @@ const en = {
       "priority": "Priority",
       "priorityA11y": "{{email}} priority",
     },
+    "history": {
+      "title": "Consumption curve",
+      "five": "5h used",
+      "weekly": "Weekly used",
+      "loading": "Loading history…",
+      "empty": "No history recorded yet",
+      "collecting": "Collecting samples, the curve will appear after the next refresh…",
+      "samples": "{{count}} samples · last 14 days",
+      "loadFailed": "Failed to load history: {{error}}",
+    },
   },
   "plan": {
     "unknown": "Plan unknown",
@@ -358,6 +368,16 @@ const zhCN = {
       "weeklyReserveA11y": "{{email}} 周额度保留线",
       "priority": "优先级",
       "priorityA11y": "{{email}} 优先级",
+    },
+    "history": {
+      "title": "消耗曲线",
+      "five": "5h 已用",
+      "weekly": "周已用",
+      "loading": "正在加载消耗记录…",
+      "empty": "暂无消耗记录",
+      "collecting": "正在收集采样，下次刷新后显示曲线…",
+      "samples": "{{count}} 个采样点 · 最近 14 天",
+      "loadFailed": "读取消耗曲线失败：{{error}}",
     },
   },
   "plan": {
