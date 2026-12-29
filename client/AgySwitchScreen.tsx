@@ -2020,6 +2020,10 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                     style={{
                       position: "relative",
                       zIndex: isDragging ? 20 : undefined,
+                      height:
+                        isDragging && draggingAccount
+                          ? draggingAccount.height
+                          : undefined,
                     }}
                   >
                     <View
