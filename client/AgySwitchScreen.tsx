@@ -1258,7 +1258,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         borderStyle: "dashed" as const,
         borderColor: theme.colors.accent,
         borderRadius: 14,
-        backgroundColor: theme.colors.surface0,
+        backgroundColor: "transparent",
+        zIndex: 40,
       },
       statsRow: {
         flexDirection: "row" as const,
@@ -2003,6 +2004,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                   >
                     {isDragging && draggingAccount ? (
                       <View
+                        pointerEvents="none"
                         style={[
                           styles.dropPlaceholder,
                           { height: draggingAccount.height },
