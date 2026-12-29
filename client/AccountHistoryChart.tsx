@@ -83,7 +83,7 @@ export function AccountHistoryChart({
         }
         const current = {
           x: xFor(index),
-          y: yFor(100 - remaining),
+          y: yFor(remaining),
           reset: sample[item.resetKey],
         };
         if (previous && previous.reset === current.reset) {

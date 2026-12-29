@@ -127,8 +127,8 @@ const en = {
     },
     "history": {
       "title": "Consumption curve",
-      "five": "5h used",
-      "weekly": "Weekly used",
+      "five": "5h remaining",
+      "weekly": "Weekly remaining",
       "loading": "Loading history…",
       "empty": "No history recorded yet",
       "collecting": "Collecting samples, the curve will appear after the next refresh…",
@@ -383,8 +383,8 @@ const zhCN = {
     },
     "history": {
       "title": "消耗曲线",
-      "five": "5h 已用",
-      "weekly": "周已用",
+      "five": "5h 剩余",
+      "weekly": "周剩余",
       "loading": "正在加载消耗记录…",
       "empty": "暂无消耗记录",
       "collecting": "正在收集采样，下次刷新后显示曲线…",

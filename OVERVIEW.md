@@ -4,7 +4,7 @@ Manage local Antigravity (agy) account quotas, sign-in switching, and session ro
 
 ## Features
 
-- View Gemini / Claude(GPT) 5-hour and weekly quotas, reset times, and countdowns per account. Progress bars follow Paseo's quota forecast colors (green safe, amber ≤10% projected left, red early runout/reached). Click an account to expand its 14-day consumption curve for 5-hour and weekly usage.
+- View Gemini / Claude(GPT) 5-hour and weekly quotas, reset times, and countdowns per account. Progress bars follow Paseo's quota forecast colors (green safe, amber ≤10% projected left, red early runout/reached). Click an account to expand its 14-day remaining-quota curve for 5-hour and weekly windows.
 - Import the currently signed-in `agy` account or delete an account from the plugin (removes only the plugin account store, quota cache, history, and bindings; leaves agy sign-in and CC Switch untouched).
 - Three mutually exclusive modes:
   - **Manual**: switch the global account yourself, optionally locking it.
