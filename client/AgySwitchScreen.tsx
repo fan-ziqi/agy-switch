@@ -613,9 +613,14 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const [draggingAccount, setDraggingAccount] = useState<{
     email: string;
     dy: number;
+    startY: number;
+    height: number;
+    targetIndex: number;
   } | null>(null);
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
   const cardLayoutsRef = useRef<Record<string, { y: number; height: number }>>({});
+  const dragLayoutsRef = useRef<Record<string, { y: number; height: number }>>({});
+  const [dragSlotY, setDragSlotY] = useState(0);
   const [bindingSessionId, setBindingSessionId] = useState<string | null>(
     params.bindAgentId ?? null,
   );
@@ -1247,7 +1252,14 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
         justifyContent: "space-between" as const,
         gap: 12,
       },
-      accountStack: { gap: 12 },
+      accountStack: { gap: 12, position: "relative" as const },
+      dropPlaceholder: {
+        borderWidth: 2,
+        borderStyle: "dashed" as const,
+        borderColor: theme.colors.accent,
+        borderRadius: 14,
+        backgroundColor: theme.colors.surface0,
+      },
       statsRow: {
         flexDirection: "row" as const,
         flexWrap: "wrap" as const,
@@ -1606,39 +1618,76 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     setSessionFilter((current) => (current === value ? "all" : value));
   };
   const startAccountDrag = (email: string) => {
-    setDraggingAccount({ email, dy: 0 });
+    const layout = cardLayoutsRef.current[email];
+    if (!layout) return;
+    const startIndex = ordered.findIndex((account) => account.email === email);
+    if (startIndex < 0) return;
+    dragLayoutsRef.current = { ...cardLayoutsRef.current };
+    setDragSlotY(layout.y);
+    setDeleteConfirmEmail(null);
+    setDraggingAccount({
+      email,
+      dy: 0,
+      startY: layout.y,
+      height: layout.height,
+      targetIndex: startIndex,
+    });
+  };
+  const dragTargetIndex = (
+    active: NonNullable<typeof draggingAccount>,
+    dy: number,
+  ) => {
+    const layouts = dragLayoutsRef.current;
+    const draggedCenter = active.startY + active.height / 2 + dy;
+    let target = 0;
+    for (const account of ordered) {
+      if (account.email === active.email) continue;
+      const layout = layouts[account.email];
+      if (!layout) continue;
+      if (draggedCenter > layout.y + layout.height / 2) target += 1;
+    }
+    return Math.max(0, Math.min(ordered.length - 1, target));
   };
   const moveAccountDrag = (dy: number) => {
-    setDraggingAccount((current) => (current ? { ...current, dy } : current));
+    setDraggingAccount((current) =>
+      current
+        ? { ...current, dy, targetIndex: dragTargetIndex(current, dy) }
+        : current,
+    );
   };
   const finishAccountDrag = (dy: number) => {
     const active = draggingAccount;
+    const targetIndex = active ? dragTargetIndex(active, dy) : -1;
     setDraggingAccount(null);
+    setDragSlotY(0);
+    dragLayoutsRef.current = {};
     if (!active) return;
     const fromIndex = ordered.findIndex((account) => account.email === active.email);
     if (fromIndex < 0) return;
-    const layout = cardLayoutsRef.current[active.email];
-    let targetIndex = fromIndex;
-    if (layout) {
-      const draggedCenter = layout.y + layout.height / 2 + dy;
-      let bestDistance = Infinity;
-      ordered.forEach((account, index) => {
-        const otherLayout = cardLayoutsRef.current[account.email];
-        if (!otherLayout) return;
-        const center = otherLayout.y + otherLayout.height / 2;
-        const distance = Math.abs(draggedCenter - center);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          targetIndex = index;
-        }
-      });
-    }
     if (targetIndex === fromIndex) return;
     const emails = ordered.map((account) => account.email);
     const [moved] = emails.splice(fromIndex, 1);
     emails.splice(targetIndex, 0, moved);
     saveAccountOrder(emails);
   };
+
+  const previewOrder = draggingAccount
+    ? (() => {
+        const emails = ordered.map((account) => account.email);
+        const fromIndex = emails.indexOf(draggingAccount.email);
+        if (fromIndex < 0) return emails;
+        const [moved] = emails.splice(fromIndex, 1);
+        const targetIndex = Math.max(
+          0,
+          Math.min(emails.length, draggingAccount.targetIndex),
+        );
+        emails.splice(targetIndex, 0, moved);
+        return emails;
+      })()
+    : ordered.map((account) => account.email);
+  const orderedByEmail = new Map(
+    ordered.map((account) => [account.email, account]),
+  );
 
   const statusTone = (status: string) =>
     status === "running"
@@ -1929,7 +1978,9 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 <Text style={styles.empty}>{t("account.empty")}</Text>
               ) : (
                 <View style={styles.accountStack}>
-                  {ordered.map((account) => {
+                  {previewOrder.map((email) => {
+                const account = orderedByEmail.get(email);
+                if (!account) return null;
                 const isCurrent = account.email === current;
                 const participating = !excludedEmails.has(account.email.toLowerCase());
                 const boundCount =
@@ -1938,14 +1989,53 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                 const accountFilter = `account:${account.email}`;
                 const accountSelected = sessionFilter === accountFilter;
                 return (
-                  <View key={account.email} style={{ gap: 8 }}>
-                  <Pressable
+                  <View
+                    key={account.email}
+                    style={{ position: "relative" }}
                     onLayout={(event) => {
-                      cardLayoutsRef.current[account.email] = {
-                        y: event.nativeEvent.layout.y,
-                        height: event.nativeEvent.layout.height,
-                      };
+                      const { y, height } = event.nativeEvent.layout;
+                      if (isDragging) {
+                        setDragSlotY((value) => (value === y ? value : y));
+                      } else {
+                        cardLayoutsRef.current[account.email] = { y, height };
+                      }
                     }}
+                  >
+                    {isDragging && draggingAccount ? (
+                      <View
+                        style={[
+                          styles.dropPlaceholder,
+                          { height: draggingAccount.height },
+                        ]}
+                      />
+                    ) : null}
+                    <View
+                      style={[
+                        { gap: 8 },
+                        isDragging && draggingAccount
+                          ? {
+                              position: "absolute",
+                              left: 0,
+                              right: 0,
+                              top: 0,
+                              height: draggingAccount.height,
+                              zIndex: 30,
+                              elevation: 12,
+                              opacity: 0.97,
+                              transform: [
+                                {
+                                  translateY:
+                                    draggingAccount.startY +
+                                    draggingAccount.dy -
+                                    dragSlotY,
+                                },
+                                { scale: 0.98 },
+                              ],
+                            }
+                          : null,
+                      ]}
+                    >
+                  <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected: accountSelected }}
                     accessibilityLabel={t("account.filterA11y", { email: account.email })}
@@ -1958,9 +2048,6 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       accountSelected ? { borderColor: theme.colors.accent } : null,
                       isDragging
                         ? {
-                            transform: [{ translateY: draggingAccount.dy }],
-                            zIndex: 20,
-                            opacity: 0.92,
                             borderColor: theme.colors.accent,
                           }
                         : null,
@@ -2167,6 +2254,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       layout={layout}
                     />
                   ) : null}
+                  </View>
                   </View>
                 );
               })}
