@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanResponder, Pressable, Text, TextInput, View } from "react-native";
 import {
+  accountDeleteRpc,
   accountImportCurrentRpc,
   accountTuningSetRpc,
   accountsListRpc,
@@ -592,6 +593,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const switchAccount = useRpc(accountsSwitchRpc);
   const setAccountTuning = useRpc(accountTuningSetRpc);
   const importCurrentAccount = useRpc(accountImportCurrentRpc);
+  const deleteAccount = useRpc(accountDeleteRpc);
   const listSessions = useRpc(sessionsListRpc);
   const reloadSessions = useRpc(sessionsReloadRpc);
   const resumeSessions = useRpc(sessionsResumeRpc);
@@ -617,6 +619,7 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
   const [bindingSessionId, setBindingSessionId] = useState<string | null>(
     params.bindAgentId ?? null,
   );
+  const [deleteConfirmEmail, setDeleteConfirmEmail] = useState<string | null>(null);
 
   useEffect(() => {
     if (params.bindAgentId) {
@@ -890,6 +893,31 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     onError: (error) =>
       toast.error(t("account.importFailed", { error: String(error) })),
   });
+  const deleteAccountMutation = useMutation({
+    mutationFn: (email: string) => deleteAccount({ email }),
+    onSuccess: (result) => {
+      if (!result.ok) {
+        toast.error(
+          t("account.deleteFailed", {
+            error: result.error ?? t("common.unknown"),
+          }),
+        );
+        return;
+      }
+      setDeleteConfirmEmail(null);
+      setSessionFilter((current) =>
+        current === `account:${result.email}` ? "all" : current,
+      );
+      queryClient.invalidateQueries({ queryKey: ["agy-switch", "accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["agy-switch", "auto"] });
+      queryClient.invalidateQueries({ queryKey: ["agy-switch", "sessions"] });
+      toast.show(t("account.deleted", { account: result.email }), {
+        variant: "success",
+      });
+    },
+    onError: (error) =>
+      toast.error(t("account.deleteFailed", { error: String(error) })),
+  });
 
   const reloadMutation = useMutation({
     mutationFn: async (payload: { ids: string[]; resume: boolean; prompt: string }) => {
@@ -1148,6 +1176,45 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
       },
       badgeActiveText: {
         color: theme.colors.accentForeground,
+      },
+      deleteConfirm: {
+        borderWidth: 1,
+        borderRadius: 12,
+        backgroundColor: theme.colors.surface1,
+        padding: 10,
+        gap: 8,
+      },
+      deleteConfirmText: {
+        color: theme.colors.foreground,
+        fontSize: 11,
+        lineHeight: 16,
+      },
+      deleteConfirmActions: {
+        flexDirection: "row" as const,
+        justifyContent: "flex-end" as const,
+        gap: 8,
+      },
+      deleteConfirmCancel: {
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+      },
+      deleteConfirmCancelText: {
+        color: theme.colors.foregroundMuted,
+        fontSize: 11,
+        fontWeight: "600" as const,
+      },
+      deleteConfirmButton: {
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+      },
+      deleteConfirmButtonText: {
+        color: theme.colors.accentForeground,
+        fontSize: 11,
+        fontWeight: "700" as const,
       },
       card: {
         backgroundColor: theme.colors.surface1,
@@ -1524,7 +1591,8 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
     refreshMutation.isPending ||
     switchMutation.isPending ||
     reloadMutation.isPending ||
-    bindMutation.isPending;
+    bindMutation.isPending ||
+    deleteAccountMutation.isPending;
 
   const toggleSelected = (id: string) => {
     setSelected((prev) => {
@@ -1979,6 +2047,15 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                             <Text style={styles.switchBtnText}>{t("account.switch")}</Text>
                           </Pressable>
                         ) : null}
+                        <IconButton
+                          icon="Trash2"
+                          label={t("account.deleteA11y", { email: account.email })}
+                          disabled={busy}
+                          color={theme.colors.statusDanger}
+                          background={theme.colors.surface2}
+                          onPress={() => setDeleteConfirmEmail(account.email)}
+                          size={26}
+                        />
                       </View>
                     </View>
 
@@ -2042,7 +2119,48 @@ export function AgySwitchScreen({ theme, layout, params }: PluginScreenProps) {
                       ) : null}
                     </View>
                   </Pressable>
-                  {accountSelected ? (
+                  {deleteConfirmEmail === account.email ? (
+                    <View
+                      style={[
+                        styles.deleteConfirm,
+                        { borderColor: theme.colors.statusDanger },
+                      ]}
+                    >
+                      <Text style={styles.deleteConfirmText}>
+                        {t("account.deleteConfirm", { email: account.email })}
+                      </Text>
+                      <View style={styles.deleteConfirmActions}>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => setDeleteConfirmEmail(null)}
+                          style={styles.deleteConfirmCancel}
+                        >
+                          <Text style={styles.deleteConfirmCancelText}>
+                            {t("account.deleteCancel")}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={deleteAccountMutation.isPending}
+                          onPress={() =>
+                            deleteAccountMutation.mutate(account.email)
+                          }
+                          style={[
+                            styles.deleteConfirmButton,
+                            {
+                              backgroundColor: theme.colors.statusDanger,
+                              opacity: deleteAccountMutation.isPending ? 0.45 : 1,
+                            },
+                          ]}
+                        >
+                          <Text style={styles.deleteConfirmButtonText}>
+                            {t("account.deleteConfirmButton")}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : null}
+                  {accountSelected && deleteConfirmEmail !== account.email ? (
                     <AccountHistoryChart
                       email={account.email}
                       theme={theme}

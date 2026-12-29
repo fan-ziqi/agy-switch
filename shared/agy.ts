@@ -90,6 +90,16 @@ export const accountImportCurrentRpc = defineRpc({
   }),
 });
 
+export const accountDeleteRpc = defineRpc({
+  name: "agy.accounts.delete",
+  input: z.object({ email: z.string() }),
+  output: z.object({
+    ok: z.boolean(),
+    email: z.string(),
+    error: z.string().nullable(),
+  }),
+});
+
 export const accountHistoryRpc = defineRpc({
   name: "agy.accounts.history",
   input: z.object({ email: z.string() }),

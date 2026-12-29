@@ -244,6 +244,54 @@ def import_current_account():
     persist_accounts(data)
     return {"ok": True, "email": email, "added": added, "error": None}
 
+def delete_account(email):
+    target = (email or "").strip().lower()
+    if not target:
+        return {"ok": False, "email": email or "", "error": "email required"}
+    load_accounts()
+    data = read_json(ACCOUNTS, {})
+    if not isinstance(data, dict):
+        data = {}
+    accounts = data.get("accounts")
+    if not isinstance(accounts, dict):
+        accounts = {}
+    removed = []
+    for key, acc in list(accounts.items()):
+        if isinstance(acc, dict) and (email_of(acc) or "").strip().lower() == target:
+            removed.append((email_of(acc) or email).strip())
+            del accounts[key]
+    if not removed:
+        return {"ok": False, "email": target, "error": "account not found"}
+    data["accounts"] = accounts
+    persist_accounts(data)
+    try:
+        cache = read_json(CACHE, {})
+        if isinstance(cache, dict) and isinstance(cache.get("accounts"), dict):
+            cache_accounts = cache["accounts"]
+            changed = False
+            for key in list(cache_accounts.keys()):
+                if key.strip().lower() == target:
+                    del cache_accounts[key]
+                    changed = True
+            if changed:
+                write_json(CACHE, cache)
+    except Exception:
+        pass
+    try:
+        history = read_json(HISTORY, {})
+        if isinstance(history, dict) and isinstance(history.get("accounts"), dict):
+            history_accounts = history["accounts"]
+            changed = False
+            for key in list(history_accounts.keys()):
+                if key.strip().lower() == target:
+                    del history_accounts[key]
+                    changed = True
+            if changed:
+                write_json(HISTORY, history)
+    except Exception:
+        pass
+    return {"ok": True, "email": removed[0], "error": None}
+
 def email_of(acc):
     cred = acc.get("credential") or {}
     return cred.get("id_token_email") or acc.get("email")
@@ -829,6 +877,8 @@ def main():
         result = plan_probe(sys.argv[2] if len(sys.argv) > 2 else "")
     elif command == "import_current":
         result = import_current_account()
+    elif command == "delete_account":
+        result = delete_account(sys.argv[2] if len(sys.argv) > 2 else "")
     else:
         result = {"error": "unknown command"}
     print(json.dumps(result))

@@ -11,12 +11,14 @@ import {
   logAuto,
   pruneSessionBindings,
   readState,
+  removeAccountState,
   setAccountTuning as writeAccountTuning,
   setDetectedPlan,
   setPinnedAccount,
   setSessionBinding,
 } from "./state";
 import {
+  accountDeleteRpc,
   accountImportCurrentRpc,
   accountTuningSetRpc,
   accountsListRpc,
@@ -155,6 +157,7 @@ const LOCKED_COMMANDS = new Set([
   "switch_fast",
   "current_email",
   "sync_cc_switch",
+  "delete_account",
   "status",
   "autoswitch",
 ]);
@@ -903,6 +906,20 @@ export async function importCurrentAccount(
       `imported current account: ${result.email}` +
         (result.added ? " (new)" : " (updated)"),
     );
+  }
+  return result;
+}
+
+export async function deleteAccount(input: RpcInput<typeof accountDeleteRpc>) {
+  const email = input.email.trim();
+  const result = await helper<{
+    ok: boolean;
+    email: string;
+    error: string | null;
+  }>(["delete_account", email], 15_000);
+  if (result.ok) {
+    removeAccountState(result.email || email);
+    logAuto(`account deleted: ${result.email || email}`);
   }
   return result;
 }

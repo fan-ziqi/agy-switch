@@ -357,6 +357,70 @@ export function pruneSessionBindings(knownAgentIds: ReadonlySet<string>): AutoSt
   });
 }
 
+export function removeAccountState(email: string): AutoState {
+  const target = normalizeEmail(email);
+  if (!target) return readState();
+  const cur = readState();
+  const stripKey = (record: Record<string, unknown>) => {
+    const next: Record<string, unknown> = {};
+    let changed = false;
+    for (const [key, value] of Object.entries(record)) {
+      if (key.trim().toLowerCase() === target) {
+        changed = true;
+        continue;
+      }
+      next[key] = value;
+    }
+    return { next, changed };
+  };
+  const tuning = stripKey(cur.accountTuning);
+  const plans = stripKey(cur.accountPlans);
+  const disabledChanged = cur.disabledAccounts.some(
+    (item) => item.trim().toLowerCase() === target,
+  );
+  const nextBindings: Record<string, string> = {};
+  const nextSources: Record<string, BindingSource> = {};
+  let bindingsChanged = false;
+  for (const [id, bound] of Object.entries(cur.sessionBindings)) {
+    if (bound.trim().toLowerCase() === target) {
+      bindingsChanged = true;
+      continue;
+    }
+    nextBindings[id] = bound;
+    const source = cur.sessionBindingSources[id];
+    if (source) nextSources[id] = source;
+  }
+  const pinnedAccount =
+    cur.pinnedAccount && cur.pinnedAccount.trim().toLowerCase() === target
+      ? null
+      : cur.pinnedAccount;
+  const pinnedChanged = pinnedAccount !== cur.pinnedAccount;
+  if (
+    !tuning.changed &&
+    !plans.changed &&
+    !disabledChanged &&
+    !bindingsChanged &&
+    !pinnedChanged
+  ) {
+    return cur;
+  }
+  return writeState({
+    disabledAccounts: disabledChanged
+      ? cur.disabledAccounts.filter(
+          (item) => item.trim().toLowerCase() !== target,
+        )
+      : cur.disabledAccounts,
+    accountTuning: tuning.next as AutoState["accountTuning"],
+    accountPlans: plans.next as AutoState["accountPlans"],
+    sessionBindings: bindingsChanged ? nextBindings : cur.sessionBindings,
+    sessionBindingSources: bindingsChanged
+      ? nextSources
+      : cur.sessionBindingSources,
+    pinnedAccount,
+    updatedAt: Date.now(),
+  });
+}
+
 export function getAccountTuning(state: AutoState, email: string): AccountTuning {
   return (
     state.accountTuning[email.trim().toLowerCase()] ?? {
