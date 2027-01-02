@@ -24,7 +24,7 @@ Manage local Antigravity (agy) account quotas, sign-in switching, and session ro
 
 ## Data and permissions
 
-Reads the plugin account store `~/.local/state/agy-switch/accounts.json`, the agy keyring entry, and state in the same directory; CC Switch is optionally imported once and is not required. Temporarily writes the agy token file while probing and restores it afterward; switching rewrites the keyring entry. All data stays local and quota checks are initiated by the local `agy` CLI.
+Reads the plugin account store `~/.local/state/agy-switch/accounts.json`, the agy keyring entry, state in the same directory, and Paseo 0.23+ session metadata from `~/.paseo/paseo.db` (with fallback to legacy `~/.paseo/agents`); CC Switch is optionally imported once and is not required. Temporarily writes the agy token file while probing and restores it afterward; switching rewrites the keyring entry. All data stays local and quota checks are initiated by the local `agy` CLI.
 
 ## Limits
 

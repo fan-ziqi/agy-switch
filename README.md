@@ -44,7 +44,7 @@ paseo plugin ls agy-switch-plugin
 
 ## 数据与隐私
 
-- 读取：插件自己的 `~/.local/state/agy-switch/accounts.json`（首次不存在时会从 `~/.cc-switch/agy_accounts.json` 导入；CC Switch 不是必需）、agy keyring 条目。
+- 读取：插件自己的 `~/.local/state/agy-switch/accounts.json`（首次不存在时会从 `~/.cc-switch/agy_accounts.json` 导入；CC Switch 不是必需）、agy keyring 条目、Paseo 0.23+ 的 `~/.paseo/paseo.db` 会话元数据（兼容旧版 `~/.paseo/agents`）。
 - 写入：切换账号时改写 keyring；额度缓存 `~/.local/state/agy-switch/quota.json`；模式、绑定、排序等状态写入同目录 `auto.json`。
 - 刷新非当前账号额度时，会临时写入 `~/.gemini/antigravity-cli/antigravity-oauth-token` 并在查询后还原。
 - 插件不向第三方发送数据；额度查询由本机 `agy` 发起。

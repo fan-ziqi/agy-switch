@@ -3,6 +3,7 @@ import type { RpcInput } from "@getpaseo/plugin";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { PYTHON_SOURCE } from "./agy-helper";
 import { readAccountsDocument } from "./accounts-store";
 import {
@@ -356,13 +357,71 @@ function toMs(value: unknown): number | null {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
+type AgentMetaCache = {
+  at: number;
+  meta: Map<string, Record<string, unknown>>;
+};
+let agentMetaCache: AgentMetaCache | null = null;
+const AGENT_META_CACHE_MS = 1_000;
+
+function readDbAgentMeta(): Map<string, Record<string, unknown>> | null {
+  const dbPath = path.join(os.homedir(), ".paseo", "paseo.db");
+  if (!fs.existsSync(dbPath)) return null;
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true, timeout: 1_000 });
+    const rows = db
+      .prepare(
+        "SELECT record_json FROM agents WHERE provider LIKE 'antigravity%' AND archived_at IS NULL",
+      )
+      .all() as Array<{ record_json?: unknown }>;
+    const meta = new Map<string, Record<string, unknown>>();
+    for (const row of rows) {
+      if (typeof row.record_json !== "string") continue;
+      try {
+        const record = JSON.parse(row.record_json) as Record<string, unknown>;
+        if (
+          record &&
+          typeof record === "object" &&
+          !record.archivedAt &&
+          typeof record.id === "string" &&
+          String(record.provider || "").startsWith("antigravity")
+        ) {
+          meta.set(record.id, record);
+        }
+      } catch {
+        // ignore unreadable agent records
+      }
+    }
+    return meta;
+  } catch {
+    return null;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // ignore close errors
+    }
+  }
+}
+
 export function localAgentMeta(): Map<string, Record<string, unknown>> {
+  const now = Date.now();
+  if (agentMetaCache && now - agentMetaCache.at < AGENT_META_CACHE_MS) {
+    return agentMetaCache.meta;
+  }
+  const dbMeta = readDbAgentMeta();
+  if (dbMeta) {
+    agentMetaCache = { at: now, meta: dbMeta };
+    return dbMeta;
+  }
   const meta = new Map<string, Record<string, unknown>>();
   const root = path.join(os.homedir(), ".paseo", "agents");
   let dirs: string[] = [];
   try {
     dirs = fs.readdirSync(root);
   } catch {
+    agentMetaCache = { at: now, meta };
     return meta;
   }
   for (const dir of dirs) {
@@ -386,7 +445,17 @@ export function localAgentMeta(): Map<string, Record<string, unknown>> {
       }
     }
   }
+  agentMetaCache = { at: now, meta };
   return meta;
+}
+
+function modelFromProvider(value: unknown): string | null {
+  const provider = typeof value === "string" ? value.trim() : "";
+  if (!provider.toLowerCase().startsWith("antigravity")) return null;
+  const slash = provider.indexOf("/");
+  if (slash < 0) return null;
+  const model = provider.slice(slash + 1).trim();
+  return model || null;
 }
 
 type SessionRow = {
@@ -416,6 +485,86 @@ type PidInfo = {
 const pidInfoCache = new Map<string, PidInfo>();
 
 const CC_SWITCH_LOG = path.join(os.homedir(), ".cc-switch", "logs", "cc-switch.log");
+const SESSION_ACCOUNT_INDEX_PATH = path.join(
+  os.homedir(),
+  ".local",
+  "state",
+  "agy-switch",
+  "session-accounts.json",
+);
+let sessionAccountIndexCache: Record<string, string> | null = null;
+
+function loadSessionAccountIndex(): Record<string, string> {
+  if (sessionAccountIndexCache) return sessionAccountIndexCache;
+  try {
+    const raw = JSON.parse(fs.readFileSync(SESSION_ACCOUNT_INDEX_PATH, "utf8")) as unknown;
+    const index: Record<string, string> = {};
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [uuid, email] of Object.entries(raw as Record<string, unknown>)) {
+        if (typeof email === "string" && email.trim()) index[uuid] = email.trim();
+      }
+    }
+    sessionAccountIndexCache = index;
+  } catch {
+    sessionAccountIndexCache = {};
+  }
+  return sessionAccountIndexCache;
+}
+
+function saveSessionAccountIndex(index: Record<string, string>): void {
+  try {
+    fs.mkdirSync(path.dirname(SESSION_ACCOUNT_INDEX_PATH), { recursive: true });
+    const tmp = `${SESSION_ACCOUNT_INDEX_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(index));
+    fs.renameSync(tmp, SESSION_ACCOUNT_INDEX_PATH);
+  } catch {
+    // best-effort cache; live process detection still works
+  }
+}
+
+function scanRecentLogsForAccounts(targets: Set<string>): Record<string, string> {
+  const found: Record<string, string> = {};
+  if (targets.size === 0) return found;
+  const logDir = path.join(os.homedir(), ".gemini", "antigravity-cli", "log");
+  let names: string[] = [];
+  try {
+    names = fs
+      .readdirSync(logDir)
+      .filter((name) => name.startsWith("acp-server-") && name.endsWith(".log"))
+      .sort()
+      .reverse();
+  } catch {
+    return found;
+  }
+  const remaining = new Set(targets);
+  const deadline = Date.now() + 2_000;
+  let scanned = 0;
+  for (const name of names) {
+    if (remaining.size === 0 || scanned >= 5_000 || Date.now() > deadline) break;
+    scanned += 1;
+    const file = path.join(logDir, name);
+    let head = "";
+    try {
+      const stat = fs.statSync(file);
+      head =
+        stat.size <= 512 * 1024
+          ? fs.readFileSync(file, "utf8")
+          : readHead(file, 512 * 1024);
+    } catch {
+      continue;
+    }
+    if (!head.includes("applyAuthResult")) continue;
+    const email = /applyAuthResult: email=([^,\s]+)/.exec(head)?.[1] ?? null;
+    if (!email) continue;
+    for (const uuid of Array.from(remaining)) {
+      if (head.includes(uuid)) {
+        found[uuid] = email;
+        remaining.delete(uuid);
+      }
+    }
+  }
+  return found;
+}
 const CC_SWITCH_AGY_RE =
   /\[(\d{4})-(\d{2})-(\d{2})\]\[(\d{2}):(\d{2}):(\d{2})\].*\[cc_switch_lib::services::agy_account\]\s+\[AgyAccount\]\s+(?:已切换 Antigravity 登录|Switched Antigravity)/g;
 
@@ -675,6 +824,8 @@ function sessionSignals(): Map<string, SessionSignal> {
     .filter((info): info is PidInfo & { quotaError: boolean; isolated: boolean } => info !== null)
     .sort((a, b) => a.mtime - b.mtime);
   const map = new Map<string, SessionSignal>();
+  const index = loadSessionAccountIndex();
+  let indexChanged = false;
   for (const info of infos) {
     for (const uuid of info.uuids) {
       map.set(uuid, {
@@ -682,6 +833,16 @@ function sessionSignals(): Map<string, SessionSignal> {
         quotaError: info.quotaError,
         isolated: info.isolated,
       });
+      if (info.email && index[uuid] !== info.email) {
+        index[uuid] = info.email;
+        indexChanged = true;
+      }
+    }
+  }
+  if (indexChanged) saveSessionAccountIndex(index);
+  for (const [uuid, email] of Object.entries(index)) {
+    if (!map.has(uuid)) {
+      map.set(uuid, { email, quotaError: false, isolated: false });
     }
   }
   return map;
@@ -715,7 +876,8 @@ export function localActiveAgents(): LocalActiveAgent[] {
     out.push({
       id,
       status,
-      model: typeof agentConfig.model === "string" ? agentConfig.model : null,
+      model:
+        firstString(agentConfig.model, runtime.model) ?? null,
       account: signal?.email ?? null,
     });
   }
@@ -723,9 +885,17 @@ export function localActiveAgents(): LocalActiveAgent[] {
 }
 
 export function localAgentModel(agentId: string): string | null {
-  const info = localAgentMeta().get(agentId);
+  let info = localAgentMeta().get(agentId);
+  if (!info) {
+    const dbMeta = readDbAgentMeta();
+    if (dbMeta) {
+      agentMetaCache = { at: Date.now(), meta: dbMeta };
+      info = dbMeta.get(agentId);
+    }
+  }
   const agentConfig = (info?.config as Record<string, unknown> | undefined) || {};
-  return typeof agentConfig.model === "string" ? agentConfig.model : null;
+  const runtime = (info?.runtimeInfo as Record<string, unknown> | undefined) || {};
+  return firstString(agentConfig.model, runtime.model);
 }
 
 
@@ -787,6 +957,7 @@ async function readSessionsInternal(includeClosed: boolean): Promise<InternalSes
   const bindingSources = state.sessionBindingSources;
   const order: Record<string, number> = { running: 0, idle: 1, closed: 2 };
   const rows: InternalSessionRow[] = [];
+  const pendingAccountUuids = new Map<string, string>();
   for (const agent of raw) {
     const provider = String(agent.provider || "");
     if (!provider.includes("antigravity")) continue;
@@ -801,15 +972,20 @@ async function readSessionsInternal(includeClosed: boolean): Promise<InternalSes
     const sessionId = String(persistence.sessionId || "");
     const uuid = sessionId.match(UUID_RE)?.[0] || null;
     const signal = uuid ? signalsByUuid.get(uuid) : undefined;
+    if (uuid && !signal) pendingAccountUuids.set(id, uuid);
     const agentConfig = (info.config as Record<string, unknown> | undefined) || {};
+    const model =
+      firstString(agentConfig.model, runtime.model, modelFromProvider(agent.provider)) ??
+      null;
     rows.push({
       id,
       short: id.slice(0, 8),
       status,
       title: String(agent.name || info.title || ""),
-      model: typeof agentConfig.model === "string" ? agentConfig.model : null,
+      model,
       thinking: firstString(
         agent.thinking,
+        runtime.effectiveThinkingOptionId,
         runtime.thinkingOptionId,
         agentConfig.thinkingOptionId,
         persistenceMeta.thinkingOptionId,
@@ -822,6 +998,28 @@ async function readSessionsInternal(includeClosed: boolean): Promise<InternalSes
       quotaError: signal?.quotaError ?? false,
       isolated: signal?.isolated ?? false,
     });
+  }
+  if (pendingAccountUuids.size > 0 && pendingAccountUuids.size <= 100) {
+    const found = scanRecentLogsForAccounts(
+      new Set(pendingAccountUuids.values()),
+    );
+    if (Object.keys(found).length > 0) {
+      const index = loadSessionAccountIndex();
+      let changed = false;
+      for (const [uuid, email] of Object.entries(found)) {
+        if (index[uuid] !== email) {
+          index[uuid] = email;
+          changed = true;
+        }
+      }
+      if (changed) saveSessionAccountIndex(index);
+      for (const row of rows) {
+        if (row.account) continue;
+        const uuid = pendingAccountUuids.get(row.id);
+        const email = uuid ? found[uuid] : undefined;
+        if (email) row.account = email;
+      }
+    }
   }
   rows.sort((a, b) => {
     const byStatus = (order[a.status] ?? 9) - (order[b.status] ?? 9);

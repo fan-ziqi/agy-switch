@@ -24,7 +24,7 @@
 
 ## 数据与权限
 
-读取插件自己的 `~/.local/state/agy-switch/accounts.json`、agy keyring 条目和同目录状态文件；首次会从 CC Switch 可选导入一次，之后不依赖 CC Switch。刷新额度时临时写入 agy token 文件并还原；切换账号会改写 keyring。数据仅保存在本机，额度查询由本机 `agy` 发起。
+读取插件自己的 `~/.local/state/agy-switch/accounts.json`、agy keyring 条目、同目录状态文件和 Paseo 0.23+ 的 `~/.paseo/paseo.db` 会话元数据（兼容旧版 `~/.paseo/agents`）；首次会从 CC Switch 可选导入一次，之后不依赖 CC Switch。刷新额度时临时写入 agy token 文件并还原；切换账号会改写 keyring。数据仅保存在本机，额度查询由本机 `agy` 发起。
 
 ## 限制
 

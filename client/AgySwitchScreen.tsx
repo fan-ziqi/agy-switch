@@ -89,6 +89,8 @@ function thinkingLevelLabel(level: string, t: Translate): string {
     case "none":
     case "off":
       return t("session.thinkingNone");
+    case "auto":
+      return t("session.thinkingAuto");
     default:
       return level.trim();
   }
